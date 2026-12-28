@@ -1,17 +1,11 @@
-## DART v0.1.1 · Windows x64
+# DART 0.1.2 · Windows x64 · 一体化版
 
-新增 DSH 0.4.0-rc.1 支持，保留旧版范围。管理器 0.1.1 内含 DART Core 0.2.0、Bridge 1.2.1（构建 e0933ceb0d7d）和 Quota 1.6.2。
+仅用于 DSH 0.4.0-rc.1。添加 dsh-dart-manager@0.1.2 或一体化 tgz 并启用，进入 **插件 → DART 任务与恢复 → 设置 → 一键初始化**。确认本机安装后，打开「运行环境」校验文件。无需额外添加 Bridge 或 Quota。普通会话中的 DART 标签用于项目和 Codex 接入。服务启动、Hook 和自动交接需要单独配置。
 
-Adds DSH 0.4.0-rc.1 support. The runtime includes DART Core 0.2.0, Bridge 1.2.1 (build e0933ceb0d7d) and Quota 1.6.2. Earlier host ranges are retained.
+内置 Bridge 1.2.1（e0933ceb0d7d）及 Quota 1.6.2，复用兼容的独立组件。遇到冲突请先核实已有版本，不要重复启用。管理器和运行时分别版本化，运行时为已签名 0.1.1。升级前请停止服务、移除受管 Hook 并处理活动任务。卸载前请先在设置中停用运行时。账本、备份和独立组件将保留。
 
-实验性兼容更新，整套实机验收移至发布后。Install on a disposable project first. End-to-end acceptance remains pending.
+## English
 
-- **在线 / Online**　DSH → Plugins → Add plugin → `dsh-dart-manager@0.1.1` or the manager tgz below. Open DART → Install.
-- **离线 / Offline**　下载并解压 `DART-0.1.1-windows-x64-offline.zip`，先添加管理插件 tgz，再选择本地 .dartpack。Unzip, add the manager tgz and select the local .dartpack. Install the bundled Bridge and Quota from the displayed plugins directory.
-- **依赖 / Requirements**　Windows 11 x64, Codex Desktop, DeepSeek Harness. Private Python 3.13.12, Node 24.21.0, Temporal 1.33.0 and PostgreSQL 17.12 are included.
-- **功能 / Features**　中英文面板、用户级安装、SQLite 账本、Codex Hook 配置、两小时手动任务、候选摘要、恢复文件及可选截止时间 Worker。Bilingual manager, local ledgers, hooks, manual attempts, candidate digests, recovery export and optional deadline worker.
-- **边界 / Limits**　本机可信单用户使用，Temporal 回环端口无客户端鉴权。仅手动交接，未验证自动续接、真实额度耗尽和长期运行。Trusted single-user use only. Temporal loopback has no client authentication. No unattended resume, quota claim or long-run certification.
+Integrated build for DSH 0.4.0-rc.1. Add and enable dsh-dart-manager@0.1.2 or the integrated tgz, then open **Plugins → DART · Tasks & recovery → Settings → Initialize**. Confirm and verify under Runtime. The conversation tab manages projects and Codex integration. Starting services and connecting hooks are separate actions.
 
-[安装与使用 / Instructions](https://github.com/chunbo824-tech/DART/blob/v0.1.1/README.md) · [故障排查 / Operations](https://github.com/chunbo824-tech/DART/blob/v0.1.1/docs/operations.md)
-
-The runtime manifest is signed with a project-controlled Ed25519 key. This does not confer Windows Authenticode trust. 公钥文件 SHA-256 为 `d3d69d901a6d74499de2be12f33f893563d088a625ce08368d844f8593605fa9`。MIT for DART, separate licenses for dependencies.
+Includes Bridge 1.2.1 (e0933ceb0d7d), Quota 1.6.2 and signed runtime 0.1.1. Compatible external plugins are reused. Resolve conflicts before setup. Stop services, remove managed hooks and settle active tasks before upgrading or deactivating. Deactivate before removing the bundle. Ledgers, backups and independent plugins are retained.

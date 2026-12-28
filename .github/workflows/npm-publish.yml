@@ -28,12 +28,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $m = Get-Content dsh/plugin/release.json -Raw | ConvertFrom-Json
-          if ($env:GITHUB_REF_NAME -cne ('v' + $m.version)) { throw 'Tag mismatch' }
-          if ($m.name -cne ('dart-' + $m.version + '-win32-x64.dartpack')) { throw 'Invalid asset' }
-          gh release download $env:GITHUB_REF_NAME --pattern $m.name --dir payload
-          if ($LASTEXITCODE) { throw 'Upload the reviewed runtime and rerun this job' }
-          node packaging/verify.mjs payload
-      - name: Publish signed manager with npm trusted publishing
-        working-directory: dsh/plugin
-        run: npm publish --ignore-scripts --provenance --access public --registry=https://registry.npmjs.org/
+          $v = (Get-Content dsh/plugin/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne ('v' + $v)) { throw 'Tag mismatch' }
+          $file = "dsh-dart-manager-$v.tgz"
+          gh release download $env:GITHUB_REF_NAME --pattern $file --dir payload
+          if ($LASTEXITCODE) { throw 'Release asset missing' }
+          if ((Get-FileHash "payload/$file").Hash -ne (Get-Content packaging/integrated.sha256 -Raw).Trim()) { throw 'Digest mismatch' }
+          tar -xf "payload/$file" -C payload
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          $pkg = Get-Content payload/package/package.json -Raw | ConvertFrom-Json
+          if ($pkg.name -cne 'dsh-dart-manager' -or $pkg.version -cne $v) { throw 'Package mismatch' }
+          node packaging/verify.mjs payload/package/payload
+          if ($LASTEXITCODE) { throw 'Runtime verification failed' }
+      - name: Publish verified archive
+        shell: pwsh
+        run: npm publish ./payload/dsh-dart-manager-$($env:GITHUB_REF_NAME.Substring(1)).tgz --ignore-scripts --provenance --access public --registry=https://registry.npmjs.org/

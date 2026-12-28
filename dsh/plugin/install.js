@@ -1,6 +1,6 @@
 import {createHash,createPublicKey,verify,randomUUID} from 'node:crypto'
 import {inflateSync} from 'node:zlib'
-import {readFileSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {readFile,writeFile,open,mkdir,rename,lstat,statfs,realpath,unlink,rm} from 'node:fs/promises'
 import {join,resolve,isAbsolute,dirname,relative,basename} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -29,6 +29,18 @@ function sha(data){return createHash('sha256').update(data).digest('hex')}
 const label=m=>m.version+'-'+m.sha256.slice(0,16)
 async function optional(path){
   try{return JSON.parse(await readFile(path,'utf8'))}catch(e){if(e.code==='ENOENT')return null;throw e}
+}
+// Windows may hold a newly written directory during indexing or scanning.
+export async function publishStage(tmp,dest,signal,move=rename){
+  const delays=[100,200,400,800,1200,1800,2500]
+  for(let attempt=0;;attempt++){
+    signal.throwIfAborted()
+    try{return await move(tmp,dest)}
+    catch(e){
+      if(!['EPERM','EBUSY','EACCES'].includes(e.code)||attempt>=delays.length)throw e
+      await new Promise(ok=>setTimeout(ok,delays[attempt]))
+    }
+  }
 }
 async function atomic(path,obj){
   const tmp=path+'.tmp-'+randomUUID()
@@ -80,6 +92,7 @@ async function unpack(bytes,out,m,signal,checkOnly=false){
   }
   requireOk(names.size===m.files&&total===m.expandedBytes,'INCOMPLETE')
 }
+const payload=join(dir,'payload',manifest.name)
 async function acquire(offline,signal){
   const target=join(root,'cache',manifest.name)
   try{
@@ -89,7 +102,9 @@ async function acquire(offline,signal){
     }
   }catch(e){if(e.code!=='ENOENT')throw e}
   let data
-  if(offline){
+  if(!offline&&existsSync(payload)){
+    data=await readFile(payload,{signal})
+  }else if(offline){
     requireOk(/^[a-z]:[\\/]/i.test(offline)&&basename(offline)===manifest.name,'FILE')
     requireOk((await plain(offline,false)).size===manifest.bytes,'SIZE')
     data=await readFile(offline)
@@ -174,13 +189,16 @@ export async function perform(args){
   const cur=await optional(pointer)
   if(op==='overview'){
     const platform=process.platform+'-'+process.arch
-    const info={target:root,version:manifest.version,platform,bytes:manifest.bytes,
+    const info={target:root,embedded:existsSync(payload),version:manifest.version,platform,bytes:manifest.bytes,
       codex:join(process.env.CODEX_HOME||join(homedir(),'.codex'),'hooks.json'),active:cur?.active,
       previous:cur?.previous,installing:!!change}
     if(cur?.active){
       const {folder}=await descriptor(cur.active)
       return {...info,...await request(folder,{action:'status'}),last:await serviceState(),
-        plugins:join(folder,'plugins')}
+        binaries:Object.fromEntries(Object.entries({
+          'DART Core':'dart_core/plan.schema.json',Python:'python/python.exe','Node.js':'node/node.exe',
+          PostgreSQL:'pg/bin/postgres.exe',Temporal:'temporal/temporal-server.exe'
+        }).map(([name,file])=>[name,existsSync(join(folder,file))]))}
     }
     return info
   }
@@ -223,7 +241,7 @@ export async function perform(args){
         await unpack(bytes,tmp,manifest,signal)
         await atomic(join(tmp,'release-proof.json'),{manifest:signed.toString('base64'),sig})
         signal.throwIfAborted()
-        await rename(tmp,dest)
+        await publishStage(tmp,dest,signal)
       }
       const result=await request(dest,{action:'info'})
       signal.throwIfAborted()

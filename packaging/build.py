@@ -4,7 +4,8 @@ from pathlib import Path
 
 repo=Path(__file__).resolve().parents[1]
 plugin=repo/"dsh/plugin"
-version=json.loads((plugin/"package.json").read_text())["version"]
+metadata=json.loads((plugin/"package.json").read_text(encoding="utf8"))
+version=metadata.get("dartRuntime",metadata["version"])
 def sha(data):return hashlib.sha256(data).hexdigest()
 def emit(path,value):
     path.write_bytes((json.dumps(value,indent=2,sort_keys=True,ensure_ascii=False)+"\n").encode())

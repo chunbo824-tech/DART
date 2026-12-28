@@ -2,3 +2,17 @@
     - id: dart-manager
       name: dsh-dart-manager
       config: {}
+    - id: dart-bridge
+      name: dsh-dart-manager/bridge
+      config:
+        dashboard: true
+        port: 47821
+    - id: dart-quota
+      name: dsh-dart-manager/quota
+      config:
+        enabled: true
+        externalBridge: false
+        enhancedEvaluation: false
+        workspaceRoots: []
+        advisor:
+          enabled: true

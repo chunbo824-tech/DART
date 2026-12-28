@@ -9,20 +9,21 @@ window.__ModuleLoader__.load({
       if(!resp.ok||data.error)throw Error(data.error||'REQUEST_FAILED')
       return data.result
     }
-    function Panel(){
+    function Panel({settings=false}){
       const [lang,language]=use(()=>localStorage.getItem('dart.ui')||(/zh/i.test(navigator.language)?'zh':'en'))
       const t=(zh,en)=>lang==='zh'?zh:en
-      const [page,tab]=use(0), [info,set]=use({}),[form,change]=use({}),[selected,select]=use(null)
+      const [page,tab]=use(settings?0:1), [info,set]=use({}),[form,change]=use({}),[selected,select]=use(null)
       const [preview,show]=use(null),[busy,wait]=use(''),[note,say]=use(''),[problem,error]=use('')
       const [ask,confirm]=use(null)
       const update=async()=>set(await bridge({action:'overview'}))
       React.useEffect(()=>{update().catch(e=>error(e.message))},[])
       React.useEffect(()=>{
-        if(!info.active||busy)return
+        if((!info.active&&!settings)||busy)return
         const id=setInterval(()=>update().catch(()=>{}),12000)
         return ()=>clearInterval(id)
       },[info.active,busy])
       const tips={
+        COMPONENT_CONFLICT:t('请处理下方组件冲突，再刷新。','Resolve component conflicts below and refresh.'),
         BUSY:t('请先停止服务，移除接入并完成活动任务。','Stop the service, disconnect hooks and settle open tasks.'),
         FILE:t('请使用本地 .dartpack 文件的完整路径。','Enter a full local path to the .dartpack file.'),
         CONFIG_CHANGED:t('配置已变化，请重新预览。','Configuration changed. Preview again.'),
@@ -43,7 +44,7 @@ window.__ModuleLoader__.load({
           if(['inspect','begin','expire','candidate'].includes(action)){select(result);tab(1)}
           if(action==='bind'){select(await bridge({action:'inspect',id:result.id}));change({});tab(1)}
           if(action==='detach'){select(null);change({})}
-          if(action==='install')tab(1)
+          if(action==='install')tab(3)
           if(action==='uninstall'||action==='rollback'){select(null);show(null);tab(0)}
           say(result.path&&result.sha256?result.path+'\nSHA-256  '+result.sha256:
             action==='backup'||action==='diagnostic'?result.path:
@@ -67,21 +68,37 @@ window.__ModuleLoader__.load({
         onChange:e=>change({...form,[name]:e.target.value})}))
       const yes=t('确认','Confirm'),cancel=t('取消','Cancel')
       const installed=!!info.active
-      const pages=[t('安装','Install'),t('项目','Projects'),t('接入','Connect'),t('运行','Runtime')]
+      const pages=[t('初始化','Setup'),t('项目','Projects'),t('接入','Connect'),t('运行环境','Runtime')]
+      const indices=settings?[0,3]:[1,2]
+      const companions=info.companions||[]
+      const blocked=companions.length!==2||companions.some(c=>!c.ok)
+      const labels={
+        bundled:t('内置','Bundled'),reused:t('复用已有组件','Using existing component'),
+        offline:t('未发现当前宿主的 Bridge 回执，请检查端口或刷新','Bridge endpoint unavailable. Check the port and refresh'),
+        inactive:t('未启动，请检查组件并刷新','Inactive. Check the component and refresh'),
+        duplicate:t('检测到多个实例，请只保留一个并重启','Duplicate instances. Keep one and restart'),
+        incompatible:t('版本或构建不匹配，请核实已有组件','Check the version and build of the existing component'),
+        advisor:t('已有独立 Advisor，请先解决重复注册','Resolve the separate Advisor registration first'),
+        disabled:t('已停用，请检查开关','Disabled. Check component switches'),
+        collision:t('组件 ID 被占用','Component ID already taken')
+      }
       const service=info.service?.stage||info.last?.stage||'—'
       const choices=info.projects||[]
       const id=selected?.id
       const panel=[
         ()=>h(React.Fragment,null,
           section(t('Windows x64 · 用户级安装','Windows x64 · Per-user setup'),
-            p((info.platform||'—')+'   /   '+(info.target||'—')),p(t('下载或选择离线包，验签后部署私有 Python、Node、PostgreSQL、Temporal 及两个插件归档。不会自动修改 Codex、登录启动项或安装依赖插件。','Download or choose an offline file. Verify and stage private Python, Node, PostgreSQL, Temporal and two plugin archives. No automatic changes to Codex, startup settings or DSH registrations.')),
-            field(t('离线包完整路径，留空从 GitHub 下载','Full offline path, leave empty for GitHub'),'offline','C:\\Downloads\\dart-0.1.1-win32-x64.dartpack'),
-            row(action(form.offline?t('离线安装','Install offline'):t('下载并安装','Download & install'),'install',{offline:form.offline||''},
-              (form.offline||'GitHub Releases')+' → '+info.target+'\n'+Math.ceil((info.bytes||0)/1048576)+' MiB · '+t('仅在验签及运行时自检成功后切换。','Switch only after signature and runtime checks.'),true,info.platform!=='win32-x64'),
+            p(info.target||'—'),
+            p(!info.platform?t('检查中…','Checking…'):installed?t('当前运行时 ','Active runtime ')+info.active:t('运行时尚未安装','Runtime not installed')),
+            p(t('包含 DART Core、Python、Node.js、PostgreSQL 和 Temporal。不会自动修改 Codex 或启动后台服务。','Includes DART Core, Python, Node.js, PostgreSQL and Temporal. Codex and service startup stay unchanged.')),
+            ...companions.map(c=>h('div',{className:'dr-band'+(c.ok?'':' dr-bad'),key:c.kind},(c.kind==='bridge'?'Bridge':'Quota')+' · '+c.version+' · '+labels[c.state])),
+            p(t('仅管理内置组件，保留独立安装和原有配置。','Independent plugins and their settings are preserved.')),
+            field(t('离线包完整路径，留空使用内置包','Full offline path, leave empty for bundled runtime'),'offline','C:\\Downloads\\dart-0.1.1-win32-x64.dartpack'),
+            row(action(form.offline?t('离线安装','Install offline'):(installed?t('升级或校验','Upgrade or verify'):t('一键初始化','Initialize')),'install',{offline:form.offline||''},
+              (form.offline||(info.embedded?t('内置签名包','Signed package'):'GitHub Releases'))+' → '+info.target+'\n'+Math.ceil((info.bytes||0)/1048576)+' MiB · '+t('仅在验签及运行时自检成功后切换。','Switch only after signature and runtime checks.'),true,blocked||info.platform!=='win32-x64'),
               busy==='install'?btn(cancel,()=>bridge({action:'cancel'}).catch(e=>error(e.message))):null)),
-          installed&&section(t('依赖插件','Companion plugins'),p(info.plugins),
-            p(t('在 DSH 插件管理中逐一添加此目录的两个 tgz 文件。已装 Bridge、Quota 或独立 Advisor 时先比对来源，避免重复。','In DSH Plugins, add the two tgz files from this folder separately. Check any existing Bridge, Quota or standalone Advisor first.'))),
           section(t('版本与移除','Versions & removal'),p((info.active||'—')+'  /  '+(info.previous||'—')),
+            p(t('卸载前请先停止服务、移除 DART Hook、结算活动任务并停用运行时。直接在宿主移除插件不会清理这些内容。','Stop services, remove DART hooks, settle active tasks and deactivate before removal. Removing the plugin in DSH alone does not clean up these resources.')),
             row(action(t('回切上一版','Roll back'),'rollback',{},t('仅切换已验签程序，保留当前数据。','Restore the verified program only. Keep current data.'),false,!info.previous),
               action(t('停用运行时','Deactivate'),'uninstall',{},t('停止使用此版本，保留安装文件、账本与备份。随后可在 DSH 移除管理插件。','Keep files, ledgers and backups. Remove the manager separately in DSH.'),false,!installed)))),
         ()=>h(React.Fragment,null,
@@ -115,7 +132,11 @@ window.__ModuleLoader__.load({
             p(t('现有组数 ','Existing groups ')+preview.existing+' · '+(preview.matches?t('已写入，信任需在 Codex 核查','Written. Check trust in Codex.'):t('尚未应用当前版本','Current configuration pending'))),
             row(action(t('备份并接入','Back up & connect'),'enable',{token:preview.token},t('备份现有文件，合并 8 个处理器。请在 Codex 审核授权。','Back up the file and merge eight handlers. Review trust in Codex.')+'\n'+preview.path,true),
               action(t('移除 DART Hook','Remove DART hooks'),'remove',{token:preview.token},t('仅移除未被修改的受管处理器。','Only remove unchanged managed entries.'),false,!preview.managed)))),
-        ()=>h(React.Fragment,null,section(t('后台调度 · 实验性','Background scheduler · Experimental'),
+        ()=>h(React.Fragment,null,
+          section(t('运行时文件','Runtime files'),p(info.active),
+            ...Object.entries(info.binaries||{}).map(([name,found])=>p(name+' · '+(found?t('已部署','Present'):t('文件缺失','Missing')))),
+            p(t('文件存在不代表服务已启动。点击校验安装检查完整性。','Presence does not imply running services. Verify installation to check integrity.'))),
+          section(t('后台调度 · 实验性','Background scheduler · Experimental'),
           p('Temporal · '+service+(info.last?.error?' · '+info.last.error:'')),
           p(t('仅限可信单用户计算机。PostgreSQL 使用本地密码，Temporal 回环接口未鉴权。启动后独立运行，收集事件并处理到期。关闭 DSH 不会停止服务。','For trusted single-user PCs only. PostgreSQL uses a local password. Temporal loopback has no authentication. Runs independently, collects events and processes deadlines after DSH exits.')),
           row(action(t('启动服务','Start services'),'start',{},t('允许在本机启动数据库、Temporal 和截止时间 Worker？','Start the local database, Temporal and deadline worker?'),true),
@@ -124,15 +145,19 @@ window.__ModuleLoader__.load({
             row(action(t('校验安装','Verify installation'),'verify'),action(t('导出诊断','Export diagnostics'),'diagnostic',{},t('只导出版本、平台和运行状态。','Export versions, platform and status only.')))))
       ]
       return h('div',{className:'dart-view'},h('style',null,css),h('main',null,
-        row(h('h2',null,'DART'),h('small',{style:{flex:1}},'v0.1.1 · '+t('实验版','Experimental')),
+        row(h('h2',null,'DART'),h('small',{style:{flex:1}},'v0.1.2 · '+t('实验版','Experimental')),
           btn(t('刷新','Refresh'),()=>update().catch(e=>error(e.message)),false,!!busy),
           btn(t('English','中文'),()=>{const next=lang==='zh'?'en':'zh';language(next);localStorage.setItem('dart.ui',next)})),
-        row(...pages.map((label,i)=>h('button',{type:'button',key:i,disabled:(!installed&&i>0)||!!ask,className:page===i?'dr-hot':'',onClick:()=>{tab(i);say('');error('')}},label))),
+        row(...indices.map(i=>h('button',{type:'button',key:i,disabled:(!installed&&i>0)||!!ask,className:page===i?'dr-hot':'',onClick:()=>{tab(i);say('');error('')}},pages[i]))),
         ask&&h('section',{className:'dr-confirm',role:'alertdialog','aria-label':ask.label},h('h3',null,ask.label),p(ask.text),row(btn(cancel,()=>confirm(null)),btn(yes,()=>call({...ask.a,confirm:true}),true))),
         (busy||problem||note)&&h('div',{role:'status',className:'dr-band'+(problem?' dr-bad':'')},busy?t('处理中…','Working…'):problem?problem+' · '+(tips[problem]||t('请核对环境与输入，详情见项目说明。','Check environment and input. See project guide.')):note),
-        panel[installed?page:0]()))
+        !installed&&!settings?p(t('请先进入 插件 → DART 任务与恢复 → 设置 → 一键初始化。','Open Plugins → DART → Settings → Initialize first.')):panel[installed?page:0]()))
     }
-    return {inject:['slots'],apply(ctx){
+    return {inject:['slots','locale'],apply(ctx){
+      ctx.slots.inject('plugins.bundle.settings',()=>ctx.slots.register({
+        name:'plugins.bundle.settings',id:'dart-initialize',order:10
+      },({subject})=>subject?.kind==='bundle'&&subject.pkg.name==='dsh-dart-manager'&&subject.pkg.enabled?h(Panel,{settings:true}):null))
+      // DART_COMPANION_CLIENTS
       ctx.slots.inject('conversation.view',()=>ctx.slots.register({
         name:'conversation.view',id:'dart-manager',order:25,label:()=>'DART'
       },Panel))
