@@ -1,0 +1,61 @@
+{
+  "components": [
+    {
+      "architecture": "win32-x64",
+      "archive": "dsh-subagent-bridge-1.2.1.tgz",
+      "bytes": 296688,
+      "commit": "bc9b925c1caa322099712b720042f7ca22cf133a",
+      "distribution": "internal",
+      "install": "isolated-dsh-profile",
+      "license": "MIT",
+      "name": "dsh-subagent-bridge",
+      "repository": "https://github.com/chunbo824-tech/dsh-subagent-bridge",
+      "sha256": "349202281b2f4b7498a34b01e7d52752aa07d615e8c0f7e77c6af3b8a07a97cf",
+      "signature": null
+    },
+    {
+      "architecture": "win32-x64",
+      "archive": "dsh-codex-quota-handoff-1.6.1.tgz",
+      "bytes": 130872,
+      "commit": "cb5bae7baa831f2cdfff43142f8585a2878e0cd1",
+      "distribution": "internal",
+      "install": "isolated-dsh-profile",
+      "license": "MIT",
+      "name": "dsh-codex-quota-handoff",
+      "repository": "https://github.com/chunbo824-tech/dsh-codex-quota-handoff",
+      "sha256": "57896d6b5b41cf5731ac3c6ec3df593b797fa8bbcb4f08dda94b216987aa3e0a",
+      "signature": null
+    },
+    {
+      "archive": "temporal_1.33.0_windows_amd64.zip",
+      "bytes": 91386870,
+      "distribution": "internal",
+      "name": "temporal-server",
+      "repository": "https://github.com/temporalio/temporal",
+      "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14",
+      "signature": null,
+      "version": "1.33.0"
+    },
+    {
+      "archive": "source.zip",
+      "bytes": 10867783,
+      "distribution": "internal",
+      "name": "temporal-schema-source",
+      "repository": "https://github.com/temporalio/temporal",
+      "sha256": "faaab3bf5db072088476324892504ba830cc9c15192a0e5a6d0fec6e7388ee5f",
+      "signature": null,
+      "version": "1.33.0"
+    }
+  ],
+  "format": 1,
+  "pending": [
+    "python",
+    "node",
+    "PostgreSQL and DLLs",
+    "SDK and transitive dependencies",
+    "dart-core license",
+    "trusted signing"
+  ],
+  "publishable": false,
+  "release": "0.1.0"
+}

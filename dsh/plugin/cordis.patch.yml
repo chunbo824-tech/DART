@@ -1,0 +1,4 @@
+- insert:
+    - id: dart-manager
+      name: dsh-dart-manager
+      config: {}

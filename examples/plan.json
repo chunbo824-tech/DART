@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "dart-project",
+  "plan_version": 1,
+  "project": {
+    "name": "DART project",
+    "goal": "Capture project progress and prepare a recovery note for manual review.",
+    "constraints": [
+      "No external action or automatic approval."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "Review",
+      "title": "Review project progress",
+      "type": "agent",
+      "worker": "manual",
+      "depends_on": [],
+      "inputs": [],
+      "outputs": [
+        "progress.md"
+      ],
+      "acceptance": [
+        {
+          "id": "review",
+          "type": "human_review",
+          "description": "Review progress.md and the recovery context."
+        }
+      ],
+      "timeout_seconds": 7200,
+      "max_attempts": 1
+    }
+  ]
+}

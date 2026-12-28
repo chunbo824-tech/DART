@@ -1,0 +1,205 @@
+[
+  {
+    "bytes": 10941233,
+    "license": "PSF-2.0 and bundled notices",
+    "name": "python.zip",
+    "sha256": "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0",
+    "source": "https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip"
+  },
+  {
+    "bytes": 67548,
+    "license": "MIT",
+    "name": "attrs-26.1.0-py3-none-any.whl",
+    "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+    "source": "https://pypi.org/project/attrs/26.1.0/"
+  },
+  {
+    "bytes": 90630,
+    "license": "MIT",
+    "name": "jsonschema-4.26.0-py3-none-any.whl",
+    "sha256": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+    "source": "https://pypi.org/project/jsonschema/4.26.0/"
+  },
+  {
+    "bytes": 18437,
+    "license": "MIT",
+    "name": "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+    "sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+    "source": "https://pypi.org/project/jsonschema-specifications/2025.9.1/"
+  },
+  {
+    "bytes": 31563,
+    "license": "MIT",
+    "name": "nexus_rpc-1.6.0-py3-none-any.whl",
+    "sha256": "a8220f62bd7cccdb9ab60a01bc2c095d1a9cc6a0ec65075efbad557554e339f6",
+    "source": "https://pypi.org/project/nexus-rpc/1.6.0/"
+  },
+  {
+    "bytes": 473735,
+    "license": "BSD-3-Clause",
+    "name": "protobuf-7.37.1-cp310-abi3-win_amd64.whl",
+    "sha256": "95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8",
+    "source": "https://pypi.org/project/protobuf/7.37.1/"
+  },
+  {
+    "bytes": 26766,
+    "license": "MIT",
+    "name": "referencing-0.37.0-py3-none-any.whl",
+    "sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+    "source": "https://pypi.org/project/referencing/0.37.0/"
+  },
+  {
+    "bytes": 233592,
+    "license": "MIT",
+    "name": "rpds_py-2026.12.2-cp313-cp313-win_amd64.whl",
+    "sha256": "2bf8492dd919de30588bf6403a023f81368d2eee63c5bdd75355ee5feb4a48ad",
+    "source": "https://pypi.org/project/rpds-py/2026.12.2/"
+  },
+  {
+    "bytes": 14111335,
+    "license": "MIT",
+    "name": "temporalio-1.38.0-cp311-abi3-win_amd64.whl",
+    "sha256": "860484b25b71f1a77855616afb22af24b6b042d30c0cd48825956c6d0c276f54",
+    "source": "https://pypi.org/project/temporalio/1.38.0/"
+  },
+  {
+    "bytes": 90448,
+    "license": "Apache-2.0",
+    "name": "types_protobuf-7.37.0.20261227-py3-none-any.whl",
+    "sha256": "1ee0f0ff11c320ee7427c581fd06fed15f88068518e6ec247f74524e47f36fb6",
+    "source": "https://pypi.org/project/types-protobuf/7.37.0.20261227/"
+  },
+  {
+    "bytes": 45571,
+    "license": "PSF-2.0",
+    "name": "typing_extensions-4.16.0-py3-none-any.whl",
+    "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+    "source": "https://pypi.org/project/typing_extensions/4.16.0/"
+  },
+  {
+    "bytes": 35845403,
+    "license": "MIT and bundled notices",
+    "name": "node-win-x64-24.21.0.tgz",
+    "sha256": "122871af42e9a8e53898565bda31e0dfe9765d48ffc878de83dee2c919c8f7f2",
+    "source": "https://registry.npmjs.org/node-win-x64/-/node-win-x64-24.21.0.tgz"
+  },
+  {
+    "bytes": 39391554,
+    "license": "PostgreSQL / MIT wrapper / individual DLL notices",
+    "name": "embedded-postgres-windows-x64-17.12.0-beta.19.tgz",
+    "sha256": "7abb702ed3b9b82fe2807e48938f53638ee61f91f9f79454895c28b9205b956a",
+    "source": "https://registry.npmjs.org/@embedded-postgres/windows-x64/-/windows-x64-17.12.0-beta.19.tgz"
+  },
+  {
+    "bytes": 5264188,
+    "license": "LGPL-2.1-or-later runtime / GPL source utilities",
+    "name": "libiconv-1.15.tar.gz",
+    "sha256": "ccf536620a45458d26ba83887a983b96827001e92a13847b45e4925cc8913178",
+    "source": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.15.tar.gz"
+  },
+  {
+    "bytes": 19977131,
+    "license": "LGPL-2.1-or-later runtime / GPL source utilities",
+    "name": "gettext-0.19.8.tar.gz",
+    "sha256": "3da4f6bd79685648ecf46dab51d66fcdddc156f41ed07e580a696a38ac61d48f",
+    "source": "https://ftp.gnu.org/gnu/gettext/gettext-0.19.8.tar.gz"
+  },
+  {
+    "bytes": 1088,
+    "license": "notice",
+    "name": "curl.txt",
+    "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 21001,
+    "license": "notice",
+    "name": "ICU.txt",
+    "sha256": "25e21013a7bc2fad735e28c5278a120e4c7f1c327c8c8b9b4df1751748cddbb2",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 1289,
+    "license": "notice",
+    "name": "libxml2.txt",
+    "sha256": "7fb0a66f3989f9bd5c7e5438a3de02cd4a7a47dde0aea2f7ea2ba2ff454ee6a4",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 2968,
+    "license": "notice",
+    "name": "libxslt.txt",
+    "sha256": "7e48e290b6bfccc2ec1b297023a1d77f2fd87417f71fbb9f50aabef40a851819",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 1311,
+    "license": "notice",
+    "name": "lz4.txt",
+    "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 157609,
+    "license": "notice",
+    "name": "Node.txt",
+    "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 10175,
+    "license": "notice",
+    "name": "OpenSSL.txt",
+    "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 1198,
+    "license": "notice",
+    "name": "PostgreSQL.txt",
+    "sha256": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 1002,
+    "license": "notice",
+    "name": "zlib.txt",
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 1549,
+    "license": "notice",
+    "name": "zstd.txt",
+    "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+    "source": "upstream notice, see THIRD-PARTY.md"
+  },
+  {
+    "bytes": 91386870,
+    "license": "MIT",
+    "name": "temporal_1.33.0_windows_amd64.zip",
+    "sha256": "5eb465b263e45678e8406ea76dc67b778b575670d2d27f07695f26d098a13a14",
+    "source": "https://github.com/temporalio/temporal/releases/download/v1.33.0/temporal_1.33.0_windows_amd64.zip"
+  },
+  {
+    "bytes": 10867783,
+    "license": "MIT",
+    "name": "source.zip",
+    "sha256": "faaab3bf5db072088476324892504ba830cc9c15192a0e5a6d0fec6e7388ee5f",
+    "source": "https://codeload.github.com/temporalio/temporal/zip/refs/tags/v1.33.0"
+  },
+  {
+    "bytes": 296688,
+    "license": "MIT",
+    "name": "dsh-subagent-bridge-1.2.1.tgz",
+    "sha256": "349202281b2f4b7498a34b01e7d52752aa07d615e8c0f7e77c6af3b8a07a97cf",
+    "source": "https://github.com/chunbo824-tech/dsh-subagent-bridge/commit/bc9b925c1caa322099712b720042f7ca22cf133a"
+  },
+  {
+    "bytes": 130872,
+    "license": "MIT",
+    "name": "dsh-codex-quota-handoff-1.6.1.tgz",
+    "sha256": "57896d6b5b41cf5731ac3c6ec3df593b797fa8bbcb4f08dda94b216987aa3e0a",
+    "source": "https://github.com/chunbo824-tech/dsh-codex-quota-handoff/commit/cb5bae7baa831f2cdfff43142f8585a2878e0cd1"
+  }
+]

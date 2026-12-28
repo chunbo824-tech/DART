@@ -1,0 +1,496 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dart:schema:plan:1.0.0",
+  "title": "DART normalized plan (draft 1.0.0)",
+  "description": "Normalized semantic plan authored by the planning model (or a human) and validated by DART. JSON Schema validates shape only; the plan is untrusted input, not an execution authorization. DART must additionally enforce: unique task and acceptance IDs, dependency exists, no self-dependency or cycle, any command_check references an allowed_commands entry, and normalized safe workspace-relative paths. Model-plan allowed_commands entries are only candidates: a trusted operator-owned policy must independently approve the executable/argv/cwd/hash before DART may run them. Runtime state, verification records, candidate_generation, Activity attempts and Effect ledgers are NOT part of plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "plan_version",
+    "project",
+    "tasks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "project_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "plan_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "project": {
+      "$ref": "#/$defs/project"
+    },
+    "allowed_commands": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/allowedCommand"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?![\\s\\S]*[\\u0000-\\u001F\\u007F])(?![\\s\\S]*:)(?![\\s\\S]*\\\\)(?![\\s\\S]*(?:^|/)\\.\\.?(?:/|$))[^/]+(?:/[^/]+)*$",
+      "description": "Non-empty normalized workspace-relative POSIX path. Rejects control characters (including newlines), any colon/Windows drive prefix, backslash/UNC, leading slash, empty/dot/dot-dot path segments, and the whole path '.'; inputs, outputs and file paths must name a file/dir below the root. DART must still resolve/canonicalize and check symlinks/junctions stay inside the workspace; Windows reserved names and other OS rules belong to the P2 semantic validator. Use cwdPath only for a command cwd where the workspace root itself is allowed."
+    },
+    "cwdPath": {
+      "description": "Relative workspace directory for allowed_commands.cwd; exactly '.' means the workspace root. Other values must satisfy relativePath.",
+      "oneOf": [
+        {
+          "const": "."
+        },
+        {
+          "$ref": "#/$defs/relativePath"
+        }
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "goal",
+        "constraints"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 4000
+        },
+        "constraints": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "allowedCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "argv"
+      ],
+      "properties": {
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cwd": {
+          "$ref": "#/$defs/cwdPath"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2592000
+        }
+      },
+      "description": "A command candidate declared in an untrusted model plan; this is NOT an execution grant. A trusted operator-owned policy/allowlist outside the plan must confirm the exact executable, argv, cwd and hash before execution. argv is an argument vector, not an interactive shell string; DART must not interpolate model text into shell syntax."
+    },
+    "retryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "initial_interval_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 30
+        },
+        "backoff_coefficient": {
+          "type": "number",
+          "minimum": 1,
+          "default": 2
+        },
+        "maximum_interval_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 600
+        },
+        "non_retryable_error_codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "acceptance": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "path"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "file_exists"
+            },
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "file_hash"
+            },
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "path",
+            "schema"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "json_schema"
+            },
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "schema": {
+              "$ref": "#/$defs/relativePath"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "command_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "command_check"
+            },
+            "command_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "expect_exit_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "description": "command_id must exist in top-level allowed_commands AND be approved by trusted operator policy (schema validation alone never authorizes execution); DART owns the verified exit-code policy."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "path"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "row_count"
+            },
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "equals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "min_rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "equals"
+              ]
+            },
+            {
+              "required": [
+                "min_rows"
+              ]
+            },
+            {
+              "required": [
+                "max_rows"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "task_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "dependency_check"
+            },
+            "task_id": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "description"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "human_review"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 3
+            }
+          },
+          "description": "Human approval is evidence for this clause; the verifier issues the task-level verdict."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "rubric"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "type": {
+              "const": "agent_review"
+            },
+            "rubric": {
+              "type": "string",
+              "minLength": 3
+            }
+          },
+          "description": "Semantic review is optional and may call a model; its output is one check result, not a direct task completion."
+        }
+      ]
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "type",
+        "depends_on",
+        "inputs",
+        "outputs",
+        "acceptance",
+        "timeout_seconds",
+        "max_attempts"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "type": {
+          "enum": [
+            "agent",
+            "script",
+            "approval"
+          ]
+        },
+        "worker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "uniqueItems": true
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "uniqueItems": true
+        },
+        "acceptance": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/acceptance"
+          }
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2592000
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "retry_policy": {
+          "$ref": "#/$defs/retryPolicy"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "agent",
+                  "script"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "worker"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "approval"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "worker"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "Task definition only. Execution state, activity_attempt_id, candidate_generation, verification records and Effect status are runtime-owned and must not be authored here."
+    }
+  }
+}

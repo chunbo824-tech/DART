@@ -1,0 +1,13 @@
+{
+  "name": "dart-advisor-adapter",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "exports": {
+    "./dispatch": "./dispatch.mjs",
+    "./advisor": "./advisor.mjs",
+    "./window": "./window.mjs"
+  },
+  "files": ["dispatch.mjs", "advisor.mjs", "window.mjs"],
+  "scripts": {"test": "node --test dispatch.test.mjs"}
+}

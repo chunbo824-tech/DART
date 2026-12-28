@@ -1,0 +1,39 @@
+name: Publish DART to npm
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'chunbo824-tech/DART' && github.ref_type == 'tag' && github.ref_name != 'v0.1.0'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Verify release payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $m = Get-Content dsh/plugin/release.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_NAME -cne ('v' + $m.version)) { throw 'Tag mismatch' }
+          if ($m.name -cne ('dart-' + $m.version + '-win32-x64.dartpack')) { throw 'Invalid asset' }
+          gh release download $env:GITHUB_REF_NAME --pattern $m.name --dir payload
+          if ($LASTEXITCODE) { throw 'Upload the reviewed runtime and rerun this job' }
+          node packaging/verify.mjs payload
+      - name: Publish signed manager with npm trusted publishing
+        working-directory: dsh/plugin
+        run: npm publish --ignore-scripts --provenance --access public --registry=https://registry.npmjs.org/
