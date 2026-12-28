@@ -8,6 +8,7 @@ from dart_core.codex_events import ingest_observation
 from dart_core.resume import resume_context
 from dart_core.plan import validate_plan
 from codex_config import parse
+import manual_review
 
 HERE=Path(__file__).resolve().parent
 HOME=HERE.parents[1]
@@ -129,13 +130,26 @@ def spath(key,run):
         raise ValueError("INVALID_BINDING")
     return HOME/"spool"/key/run
 
-def snapshot(key,b):
+def review_history(tables):
+    decisions=[r for r in tables.get("runtime_meta",[]) if r.get("kind")==manual_review.REVIEW_KIND]
+    history=[]
+    for row in sorted(decisions,key=lambda r:r["recorded_at"],reverse=True)[:25]:
+        results=[v for v in tables["verifications"] if v.get("candidate_id")==row["candidate_id"]
+                 and v.get("task_id")==row["task_id"] and manual_review._reviewed_outcome(v,row["rule_id"])==row["decision"]]
+        result=results[-1] if results else {}
+        history.append(dict(task=row["task_id"],candidateId=row["candidate_id"],decision=row["decision"],
+            reason=row["reason"],reviewer=row["reviewer"],verificationId=result.get("id"),
+            verdict=result.get("verdict"),artifacts=row["artifacts"]))
+    return history
+
+def snapshot(key,b,task=None):
     state=project_state(b)
     running=b.get("active")
     return dict(id=key,**b,checkpoint=state["checkpoint_status"],cursor=state["cursor"],
         tasks=[dict(id=t["id"],status=t["status"],title=t["spec"].get("title",""),
                     timeout=t["spec"].get("timeout_seconds")) for t in state["tables"]["tasks"]],
-        observations=sum(1 for _ in read_hook_spool(spath(key,running["run"]))) if running else 0)
+        observations=sum(1 for _ in read_hook_spool(spath(key,running["run"]))) if running else 0,
+        reviewHistory=review_history(state["tables"]),review=manual_review.pending_review(state,task))
 
 def execution(b):
     if b["readOnly"]:raise ValueError("READ_ONLY")
@@ -263,20 +277,20 @@ def command(args):
     action=args["action"]
     if action=="info":
         import temporalio
-        return dict(version="0.1.1",python=sys.version.split()[0],sdk=temporalio.__version__)
+        return dict(version="0.1.3",python=sys.version.split()[0],sdk=temporalio.__version__)
     with lock():
         repair_hook()
         projects=load(PROJECTS,{})
         if action=="status":
             heartbeat=load(STATE/"heartbeat.json",{})
             return dict(projects=[dict(id=k,**v) for k,v in projects.items()],hook=bool(load(HOOK)),
-                        service=heartbeat if time.time()-heartbeat.get("time",0)<30 else {})
+                        service=dict(heartbeat,stale=time.time()-heartbeat.get("time",0)>=30) if heartbeat else {})
         if action in ("preview","enable","remove"):return hook_action(action,args)
         if action=="bind":return bind(args,projects)
         key=args.get("id")
         if key not in projects:raise ValueError("SELECT_PROJECT")
         b=projects[key]
-        if action=="inspect":return snapshot(key,b)
+        if action=="inspect":return snapshot(key,b,args.get("task"))
         if action=="begin":return begin(key,b,args,projects)
         if action=="sync":return dict(added=ingest(key,b))
         if action=="detach":
@@ -324,6 +338,8 @@ def command(args):
                 save(PROJECTS,projects)
             finally:rt.close()
             return snapshot(key,b)
+        if action=="review":
+            return manual_review.review(sys.modules[__name__],key,b,args,projects)
         raise ValueError("UNKNOWN_ACTION")
 
 if __name__=="__main__":

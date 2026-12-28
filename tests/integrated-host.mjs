@@ -92,7 +92,7 @@ const pnpm=join(process.env.APPDATA,'npm/node_modules/pnpm/pnpm.exe')
 function manage(...args){
  execFileSync(pnpm,[...args,'--offline','--ignore-scripts','--store-dir',join(root,'store')],{cwd:profile,env:{...env,CI:'true'},windowsHide:true,stdio:'inherit'})
 }
-const candidate=join(out,'dsh-dart-manager-0.1.2.tgz')
+const candidate=join(out,'dsh-dart-manager-0.1.3.tgz')
 const native=scenario==='native'
 const upgrade=scenario==='upgrade'
 if(native)save()
@@ -114,7 +114,7 @@ else{
  }
  manage('add',candidate)
 }
-if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.2')
+if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.3')
 await run(async(page,button)=>{
  await button('Plugins').click()
  await sleep(650)
@@ -126,7 +126,7 @@ await run(async(page,button)=>{
    await button('Install').click()
    await button('Enable now').click({timeout:120000})
    await sleep(4500)
-   assert.equal(json(join(app,'package.json')).version,'0.1.2')
+   assert.equal(json(join(app,'package.json')).version,'0.1.3')
  }
  if(!await page.locator('.dart-view').count())await page.getByText(/DART · Tasks|DART 任务与恢复/).first().click()
  await sleep(1200)
@@ -141,12 +141,12 @@ await run(async(page,button)=>{
  assert.equal((await handshake.json()).result.serverInfo.buildId,'e0933ceb0d7d')
  assert.equal(await button('Collaboration').count(),1)
  assert.equal(await page.getByText('Codex Advisor',{exact:true}).count(),1)
- const states=(await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1'},data:{action:'companions'}}))
+ const states=(await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r4'},data:{action:'companions'}}))
  assert.equal(states.status(),200)
  const entries=(await states.json()).result
  console.log(entries)
  if(scenario==='conflict'){assert(await init.isDisabled());assert.equal(entries[0].state,'incompatible')
- const denied=await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1'},data:{action:'install',confirm:true}})
+ const denied=await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r4'},data:{action:'install',confirm:true}})
  assert.equal((await denied.json()).error,'COMPONENT_CONFLICT')
  assert(!existsSync(ptr));return}
  if(legacy)assert.deepEqual(entries.map(c=>c.state),['reused',dormant?'bundled':'reused'])
@@ -155,10 +155,22 @@ await run(async(page,button)=>{
  await init.click()
  await panel.getByRole('button',{name:'Confirm',exact:true}).click()
  await panel.getByText('Verify installation',{exact:true}).waitFor({timeout:90000})
- assert(json(ptr).active.startsWith('0.1.1'))
+ assert(json(ptr).active.startsWith(json(join(app,'package.json')).dartRuntime+'-'))
  await button('Verify installation').click()
  await panel.getByText(/Python .*Temporal SDK/).waitFor({timeout:60000})
  console.log('runtime OK',json(ptr))
+ await panel.getByText('Health & next steps',{exact:true}).waitFor({timeout:10000})
+ if(scenario==='fresh'){
+  const hb=join(local,'DART/Manager/state/heartbeat.json')
+  assert(!existsSync(hb))
+  writeFileSync(hb,JSON.stringify({stage:'failed',error:'TEMPORAL_SDK',detail:'TypeError register_namespace',time:1}))
+  await panel.getByRole('button',{name:'Refresh',exact:true}).click()
+  await panel.getByText(/TypeError register_namespace/).first().waitFor({timeout:10000})
+  await page.screenshot({path:join(root,'health-failure.png')})
+  writeFileSync(hb,JSON.stringify({stage:'stopped',time:Date.now()/1000}))
+  await panel.getByRole('button',{name:'Refresh',exact:true}).click()
+  await panel.getByText(/TypeError register_namespace/).first().waitFor({state:'hidden',timeout:10000})
+ }
  if(upgrade){
   assert(json(ptr).previous.startsWith('0.1.0-'))
   await button('Setup').click()
@@ -177,7 +189,7 @@ await run(async(page,button)=>{
   await button('确认').click()
   await panel.getByText('运行时尚未安装',{exact:true}).waitFor({timeout:45000})
   assert.equal(json(ptr).active,null)
-  assert(json(ptr).previous.startsWith('0.1.1-'))
+  assert(json(ptr).previous.startsWith(json(join(app,'package.json')).dartRuntime+'-'))
  }
 })
 if(scenario==='reuse'||legacy){
@@ -192,7 +204,7 @@ if(scenario==='reuse'||legacy){
  assert(!existsSync(app))
  if(legacy){
    assert(beforeRemoval.includes('.legacy-handoff'))
-   assert(json(ptr).previous.startsWith('0.1.1-'))
+   assert(json(ptr).previous.startsWith(json(join(app,'package.json')).dartRuntime+'-'))
  }
  for(const [i,id] of ids.entries()){
   assert.equal(json(cfg).dependencies[id],before.dependencies[id])

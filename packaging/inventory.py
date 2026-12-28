@@ -24,6 +24,6 @@ for name in ['temporal_1.33.0_windows_amd64.zip','source.zip']:
     components.append(dict(name='temporal-server' if name!='source.zip' else 'temporal-schema-source',
         version='1.33.0',repository='https://github.com/temporalio/temporal',sha256=digest,
         archive=path.name,bytes=path.stat().st_size,signature=None,distribution='internal'))
-print(json.dumps(dict(format=1,release='0.1.1',publishable=False,components=components,
+print(json.dumps(dict(format=1,release='0.1.3',publishable=False,components=components,
     pending=['python','node','PostgreSQL and DLLs','SDK and transitive dependencies','dart-core license','trusted signing']),
     indent=2,sort_keys=True))

@@ -13,7 +13,14 @@ from control import HERE, HOME, STATE, PROJECTS, load, save, lock, ingest, comma
 from postgres_paths import postgres_root
 
 def status(stage,**extra):
-    save(STATE/"heartbeat.json",dict(stage=stage,pid=os.getpid(),time=time.time(),**extra))
+    # Windows readers can briefly deny replacement while the dashboard refreshes.
+    for delay in (.02,.05,.1,.2,.4,.8,None):
+        try:
+            save(STATE/"heartbeat.json",dict(stage=stage,pid=os.getpid(),time=time.time(),**extra))
+            return
+        except PermissionError as exc:
+            if delay is None or getattr(exc,"winerror",None) not in (5,32,33):raise
+            time.sleep(delay)
 
 def call(*args,**env):
     sp.run(args,check=True,timeout=150,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,
@@ -101,27 +108,93 @@ def stack():
                 Path("server.yaml").unlink(missing_ok=True)
                 call(pg/"pg_ctl.exe","-D","db","-m","fast","-w","stop")
 
+TRANSIENT={RPCStatusCode.CANCELLED, RPCStatusCode.UNAVAILABLE, RPCStatusCode.DEADLINE_EXCEEDED}
+
+def record_incident(stage,reason,count,delay):
+    # Fixed fields only. Never log RPC messages, credentials or project payloads.
+    item=dict(stage=stage,detail=reason,retry=count,retryIn=delay,pid=os.getpid(),time=time.time())
+    path=STATE/"service-incidents.json"
+    try:
+        history=load(path,[])
+        save(path,(history[-99:] if isinstance(history,list) else [])+[item])
+    except (ValueError,OSError):
+        pass
+    status(stage,detail=reason,retry=count,retryIn=delay)
+
+async def pause(seconds):
+    for _ in range(seconds*4):
+        if (STATE/"stop").exists():return False
+        await asyncio.sleep(.25)
+    return not (STATE/"stop").exists()
+
+async def health(client):
+    try:
+        ok=await client.service_client.check_health(timeout=timedelta(seconds=6))
+        return None if ok else "health NOT_SERVING"
+    except RPCError as exc:
+        if exc.status not in TRANSIENT:raise
+        return "health "+exc.status.name
+
+async def supervise(server,address):
+    # Keep the DB and server alive during transport recovery. A fresh worker
+    # always uses the persisted run ID with REJECT_DUPLICATE.
+    failures=0
+    while not (STATE/"stop").exists():
+        started=time.monotonic()
+        try:
+            await manage(server,address)
+            return
+        except RPCError as exc:
+            if exc.status not in TRANSIENT:raise
+            reason="worker "+exc.status.name
+        except RuntimeError as exc:
+            if str(exc) not in ("HEALTH_RECONNECT","NAMESPACE"):raise
+            if str(exc)=="NAMESPACE" and isinstance(exc.__cause__,RPCError) and exc.__cause__.status not in TRANSIENT:raise
+            reason=str(exc)
+        if server.poll() is not None:raise RuntimeError("SERVER_EXIT")
+        if time.monotonic()-started>180:failures=0
+        failures+=1
+        delay=min(30,2**min(5,failures-1))
+        record_incident("reconnecting",reason,failures,delay)
+        if not await pause(delay):return
+
 async def manage(server,address):
+    status("namespace")
     client=None
     for _ in range(60):
+        if (STATE/"stop").exists():return
         if server.poll()!=None:raise RuntimeError("SERVER_EXIT")
         try:
             client=await Client.connect(address,namespace="dart")
             try:
                 await client.workflow_service.register_namespace(RegisterNamespaceRequest(namespace="dart",
-                    workflow_execution_retention_period=Duration(seconds=604800)),rpc_timeout=timedelta(seconds=4))
+                    workflow_execution_retention_period=Duration(seconds=604800)),timeout=timedelta(seconds=4))
             except RPCError as e:
                 if e.status!=RPCStatusCode.ALREADY_EXISTS:raise
             break
-        except Exception:await asyncio.sleep(1)
-    else:raise RuntimeError("NAMESPACE")
+        except (TypeError, AttributeError) as exc:
+            raise RuntimeError("TEMPORAL_SDK") from exc
+        except (RuntimeError, RPCError, OSError) as exc:
+            if _ == 59 or (isinstance(exc,RPCError) and exc.status not in TRANSIENT):
+                raise RuntimeError("NAMESPACE") from exc
+            await asyncio.sleep(1)
     queue="dart-windows-v1"
     running=set()
+    misses=0
     async with Worker(client,task_queue=queue,workflows=[Deadline]):
         while not (STATE/"stop").exists():
             if server.poll()!=None:raise RuntimeError("SERVER_EXIT")
-            if not await client.service_client.check_health(timeout=timedelta(seconds=6)):
-                raise RuntimeError("SERVICE_UNHEALTHY")
+            problem=await health(client)
+            if problem:
+                misses+=1
+                delay=2**(misses-1) if misses<3 else 0
+                record_incident("health_retry",problem,misses,delay)
+                if misses>=3:raise RuntimeError("HEALTH_RECONNECT")
+                if not await pause(delay):return
+                continue
+            if misses:
+                record_incident("recovered","health SERVING",misses,0)
+                misses=0
             errors=[]
             for key,b in load(PROJECTS,{}).items():
                 a=b.get("active")
@@ -148,8 +221,20 @@ if __name__=="__main__":
     with lock("scheduler"):
         try:
             status("starting")
-            with stack() as params:asyncio.run(manage(*params))
+            for attempt in range(4):
+                try:
+                    with stack() as params:asyncio.run(supervise(*params))
+                    break
+                except RuntimeError as failure:
+                    if str(failure)!="SERVER_EXIT" or attempt==3:raise
+                    delay=2**attempt
+                    record_incident("reconnecting","SERVER_EXIT",attempt+1,delay)
+                    if not asyncio.run(pause(delay)):break
             status("stopped")
         except Exception as e:
-            status("failed",error=str(e) if re.fullmatch("[A-Z_]+",str(e)) else type(e).__name__)
+            cause=e.__cause__ or e
+            detail=type(cause).__name__
+            if isinstance(cause,RPCError):detail+=" "+cause.status.name
+            if str(e)=="TEMPORAL_SDK":detail+=" Client.connect / register_namespace"
+            status("failed",detail=detail,error=str(e) if re.fullmatch("[A-Z_]+",str(e)) else type(e).__name__)
             sys.exit(1)
