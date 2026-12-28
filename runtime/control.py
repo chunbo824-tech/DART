@@ -263,7 +263,7 @@ def command(args):
     action=args["action"]
     if action=="info":
         import temporalio
-        return dict(version="0.1.0",python=sys.version.split()[0],sdk=temporalio.__version__)
+        return dict(version="0.1.1",python=sys.version.split()[0],sdk=temporalio.__version__)
     with lock():
         repair_hook()
         projects=load(PROJECTS,{})

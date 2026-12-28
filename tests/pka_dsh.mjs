@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PK-A read-only probe for the installed DeepSeek Harness (DSH) 0.3.0-rc.5 app.asar.
+ * PK-A read-only probe for the installed DeepSeek Harness (DSH) 0.3.0-rc.5 or 0.4.0-rc.1 app.asar.
  *
  * Usage:
  *   node tests/pka_dsh.mjs <path-to-app.asar> [--json]
@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-export const EXPECTED_DSH_VERSION = '0.3.0-rc.5'
+export const EXPECTED_DSH_VERSION = '0.3.0-rc.5 or 0.4.0-rc.1'
 
 const PKG = 'dsh/node_modules/@deepseek-ai/'
 const SOURCES = {
@@ -279,7 +279,7 @@ export function probeDshAsar(archivePath) {
       const manifest = JSON.parse(archive.readText(SOURCES.appManifest))
       observations.desktop = { name: manifest.name, version: manifest.version, buildCommit: manifest.dshBuildCommit }
       if (manifest.name !== '@deepseek-ai/dsh-desktop') fail(`unexpected app package ${manifest.name}`)
-      if (manifest.version !== EXPECTED_DSH_VERSION) fail(`expected ${EXPECTED_DSH_VERSION}, got ${manifest.version}`)
+      if (!['0.3.0-rc.5', '0.4.0-rc.1'].includes(manifest.version)) fail(`expected ${EXPECTED_DSH_VERSION}, got ${manifest.version}`)
       return `${manifest.name} ${manifest.version}`
     })
 
@@ -290,7 +290,7 @@ export function probeDshAsar(archivePath) {
       observations.cli = { name: cli.name, version: cli.version, nodeEngines: cli.engines?.node, bin: cli.bin }
       if (runtime.name !== '@deepseek-ai/dsh-desktop-runtime') fail(`unexpected runtime package ${runtime.name}`)
       if (cli.name !== '@deepseek-ai/dsh') fail(`unexpected CLI package ${cli.name}`)
-      if (runtime.version !== EXPECTED_DSH_VERSION || cli.version !== EXPECTED_DSH_VERSION) {
+      if (runtime.version !== observations.desktop.version || cli.version !== observations.desktop.version) {
         fail(`runtime/CLI version mismatch: ${runtime.version}/${cli.version}`)
       }
       if (cli.bin?.dsh !== 'lib/bin.js') fail('unexpected CLI bin')
@@ -447,7 +447,10 @@ export function probeDshAsar(archivePath) {
         'subpath entries',
         'not a client row',
       ], { whitespace: true })
-      expectAll(archive, SOURCES.clientModulesManifest, [
+      const parser = observations.desktop.version === '0.4.0-rc.1'
+        ? PKG + 'dsh-client-modules/src/protocol.ts'
+        : SOURCES.clientModulesManifest
+      expectAll(archive, parser, [
         'export function parseDshClient(pkgName: string, value: unknown): DshClientManifest | undefined',
         "dsh.client.platform must be a string",
         'dsh.client.inject',

@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
         ()=>h(React.Fragment,null,
           section(t('Windows x64 · 用户级安装','Windows x64 · Per-user setup'),
             p((info.platform||'—')+'   /   '+(info.target||'—')),p(t('下载或选择离线包，验签后部署私有 Python、Node、PostgreSQL、Temporal 及两个插件归档。不会自动修改 Codex、登录启动项或安装依赖插件。','Download or choose an offline file. Verify and stage private Python, Node, PostgreSQL, Temporal and two plugin archives. No automatic changes to Codex, startup settings or DSH registrations.')),
-            field(t('离线包完整路径，留空从 GitHub 下载','Full offline path, leave empty for GitHub'),'offline','C:\\Downloads\\dart-0.1.0-win32-x64.dartpack'),
+            field(t('离线包完整路径，留空从 GitHub 下载','Full offline path, leave empty for GitHub'),'offline','C:\\Downloads\\dart-0.1.1-win32-x64.dartpack'),
             row(action(form.offline?t('离线安装','Install offline'):t('下载并安装','Download & install'),'install',{offline:form.offline||''},
               (form.offline||'GitHub Releases')+' → '+info.target+'\n'+Math.ceil((info.bytes||0)/1048576)+' MiB · '+t('仅在验签及运行时自检成功后切换。','Switch only after signature and runtime checks.'),true,info.platform!=='win32-x64'),
               busy==='install'?btn(cancel,()=>bridge({action:'cancel'}).catch(e=>error(e.message))):null)),
@@ -124,7 +124,7 @@ window.__ModuleLoader__.load({
             row(action(t('校验安装','Verify installation'),'verify'),action(t('导出诊断','Export diagnostics'),'diagnostic',{},t('只导出版本、平台和运行状态。','Export versions, platform and status only.')))))
       ]
       return h('div',{className:'dart-view'},h('style',null,css),h('main',null,
-        row(h('h2',null,'DART'),h('small',{style:{flex:1}},'v0.1.0 · '+t('实验版','Experimental')),
+        row(h('h2',null,'DART'),h('small',{style:{flex:1}},'v0.1.1 · '+t('实验版','Experimental')),
           btn(t('刷新','Refresh'),()=>update().catch(e=>error(e.message)),false,!!busy),
           btn(t('English','中文'),()=>{const next=lang==='zh'?'en':'zh';language(next);localStorage.setItem('dart.ui',next)})),
         row(...pages.map((label,i)=>h('button',{type:'button',key:i,disabled:(!installed&&i>0)||!!ask,className:page===i?'dr-hot':'',onClick:()=>{tab(i);say('');error('')}},label))),

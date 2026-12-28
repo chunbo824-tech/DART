@@ -3,27 +3,27 @@
     {
       "architecture": "win32-x64",
       "archive": "dsh-subagent-bridge-1.2.1.tgz",
-      "bytes": 296688,
-      "commit": "bc9b925c1caa322099712b720042f7ca22cf133a",
+      "bytes": 296865,
+      "commit": "90c89811d84ac6397d50e335890fdda4099432b0",
       "distribution": "internal",
       "install": "isolated-dsh-profile",
       "license": "MIT",
       "name": "dsh-subagent-bridge",
       "repository": "https://github.com/chunbo824-tech/dsh-subagent-bridge",
-      "sha256": "349202281b2f4b7498a34b01e7d52752aa07d615e8c0f7e77c6af3b8a07a97cf",
+      "sha256": "90b910a59dc6e78e55197d61176ef6a3fb04b4240e19b740684e94d2fea165e9",
       "signature": null
     },
     {
       "architecture": "win32-x64",
-      "archive": "dsh-codex-quota-handoff-1.6.1.tgz",
-      "bytes": 130872,
-      "commit": "cb5bae7baa831f2cdfff43142f8585a2878e0cd1",
+      "archive": "dsh-codex-quota-handoff-1.6.2.tgz",
+      "bytes": 130940,
+      "commit": "d776b1aa62b5e0499c0eb3ce8bdd37a77f0a9d8f",
       "distribution": "internal",
       "install": "isolated-dsh-profile",
       "license": "MIT",
       "name": "dsh-codex-quota-handoff",
       "repository": "https://github.com/chunbo824-tech/dsh-codex-quota-handoff",
-      "sha256": "57896d6b5b41cf5731ac3c6ec3df593b797fa8bbcb4f08dda94b216987aa3e0a",
+      "sha256": "0f255955fa6774a73f37dde97b9b947fddc8748fa155c923cd4f1078130a1d73",
       "signature": null
     },
     {
@@ -57,5 +57,5 @@
     "trusted signing"
   ],
   "publishable": false,
-  "release": "0.1.0"
+  "release": "0.1.1"
 }

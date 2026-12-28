@@ -1,16 +1,20 @@
 # DART · Windows x64
 
-[English](#english) · [安装包 / Downloads](https://github.com/chunbo824-tech/DART/releases/tag/v0.1.0) · [维护与构建 / Maintenance](https://github.com/chunbo824-tech/DART/blob/main/docs/operations.md)
+新增 DSH 0.4.0-rc.1 支持，保留旧版范围。管理器 0.1.1 内含 DART Core 0.2.0、Bridge 1.2.1（构建 e0933ceb0d7d）和 Quota 1.6.2。
+
+Adds DSH 0.4.0-rc.1 support. The runtime includes DART Core 0.2.0, Bridge 1.2.1 (build e0933ceb0d7d) and Quota 1.6.2. Earlier host ranges are retained.
+
+[English](#english) · [安装包 / Downloads](https://github.com/chunbo824-tech/DART/releases/tag/v0.1.1) · [维护与构建 / Maintenance](https://github.com/chunbo824-tech/DART/blob/main/docs/operations.md)
 
 DART 在 DeepSeek Harness（DSH）中管理 Codex 项目的任务账本。它把指定会话的事件元数据写入本地队列，维护 SQLite 审计记录，按计划收集候选文件的摘要，并从账本导出下一次对话可用的恢复文件。
 
-**v0.1.0 是实验性首发。** 整套安装和长期运行将在发布后验证。请先用独立测试项目。外部历史账本只读导入。无人值守建窗、额度恢复后的自动发信和整体验收未开放。提交候选不等于验收通过。
+**v0.1.1 是实验性兼容更新。** 整套安装和长期运行将在发布后验证。请先用独立测试项目。外部历史账本只读导入。无人值守建窗、额度恢复后的自动发信和整体验收未开放。提交候选不等于验收通过。
 
 ## 安装
 
 适用范围为 Windows 11 x64、本地磁盘、可信单用户环境。预装并登录 Codex 桌面客户端及 DSH。开发基线为 DSH 0.3.0-rc.5，桌面内置 codex-cli 0.180.0-alpha.5.1。建议预留 3 GB 以上磁盘空间，不需要全局 Python、Node、Git 或 Docker。
 
-1. 在 DSH 的 **插件 → 添加插件** 输入 `dsh-dart-manager@0.1.0`。若注册表尚未同步，下载 [插件 tgz](https://github.com/chunbo824-tech/DART/releases/download/v0.1.0/dsh-dart-manager-0.1.0.tgz)，选择本地文件或填写其绝对路径。启用后进入普通会话的 **DART** 视图。面板右上角可切换中英文。
+1. 在 DSH 的 **插件 → 添加插件** 输入 `dsh-dart-manager@0.1.1`。若注册表尚未同步，下载 [插件 tgz](https://github.com/chunbo824-tech/DART/releases/download/v0.1.1/dsh-dart-manager-0.1.1.tgz)，选择本地文件或填写其绝对路径。启用后进入普通会话的 **DART** 视图。面板右上角可切换中英文。
 2. 在 **安装** 页点击 **下载并安装**，确认安装目录和容量。离线时先解压 Release 的 offline.zip，添加其中的管理插件 tgz，在面板填写同目录 `.dartpack` 的完整路径。插件从本地文件读取运行时，DSH 自身的插件安装仍受宿主包管理器设置影响。
 3. 管理器验签并部署私有 Python、Node、DART Core、Temporal Server、PostgreSQL 及适配器。在 DSH 插件管理中按面板显示的 plugins 目录分别添加 Bridge 和 Quota 的 tgz。已安装同名 Bridge、Quota 或独立 Advisor 时先核对来源和版本，避免覆盖自定义配置或重复注册。Bridge 的 MCP 与 Quota 的 Hook 由各自面板配置。单独查看 DART 账本无需启用它们。
 4. 在 **项目** 页填写项目根目录。新建账本时读取根目录的 `plan.v1.json`，格式见 [示例](https://github.com/chunbo824-tech/DART/blob/main/examples/plan.json)。没有计划时创建示例任务 Review，需要在项目下准备 `progress.md`。导入已有账本时同时填写项目内数据库路径、项目 ID 和计划版本。不导入凭据。
@@ -26,13 +30,13 @@ DART 在 DeepSeek Harness（DSH）中管理 Codex 项目的任务账本。它把
 
 DART is a local task ledger and recovery manager for Codex projects in DeepSeek Harness (DSH). It records selected event metadata, tracks two-hour manual tasks, submits file digests as candidates and exports a recovery note from the SQLite event ledger.
 
-**Experimental first release.** Full installation, long-running service behavior and real quota recovery remain unverified. Start with a disposable project. Existing ledgers are read-only. Automatic desktop creation, automatic sending after a quota reset and final acceptance are unavailable. A submitted candidate still requires review.
+**Experimental compatibility update.** Full installation, long-running service behavior and real quota recovery remain unverified. Start with a disposable project. Existing ledgers are read-only. Automatic desktop creation, automatic sending after a quota reset and final acceptance are unavailable. A submitted candidate still requires review.
 
 ### Install and use
 
 Use a trusted single-user Windows 11 x64 machine with local storage, at least 3 GB free, and signed-in Codex Desktop and DSH. Development baselines were DSH 0.3.0-rc.5 and bundled codex-cli 0.180.0-alpha.5.1. Python, Node, PostgreSQL and Temporal are packaged privately. No global developer tools are required.
 
-1. In **DSH → Plugins → Add plugin**, enter `dsh-dart-manager@0.1.0` or use the absolute path to the manager tgz from [Releases](https://github.com/chunbo824-tech/DART/releases/tag/v0.1.0). Enable it and open **DART** in a regular conversation. Use the language button at the top right.
+1. In **DSH → Plugins → Add plugin**, enter `dsh-dart-manager@0.1.1` or use the absolute path to the manager tgz from [Releases](https://github.com/chunbo824-tech/DART/releases/tag/v0.1.1). Enable it and open **DART** in a regular conversation. Use the language button at the top right.
 2. Choose **Download & install**. For offline use extract the offline ZIP first, install the manager tgz and enter the full local path of the .dartpack. DSH's own package manager may have additional connectivity requirements. Confirm the destination and size.
 3. After verification, add the two local companion tgz files from the displayed plugins folder via DSH Plugins. Check for an existing Bridge, Quota or standalone Advisor before installing. Configure Bridge MCP and Quota hooks in their own panels. Ledger inspection is independent of these optional integrations.
 4. Open **Projects**. Choose a root with a normalized `plan.v1.json` or use the default Review task with output `progress.md`. For read-only imports specify the database within the project, project ID and plan version.
