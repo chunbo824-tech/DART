@@ -1,10 +1,10 @@
 {
-  "bytes": 169793469,
-  "expandedBytes": 433192397,
-  "files": 2474,
+  "bytes": 169798549,
+  "expandedBytes": 433206178,
+  "files": 2477,
   "format": 1,
-  "name": "dart-0.1.3-win32-x64.dartpack",
+  "name": "dart-0.1.4-win32-x64.dartpack",
   "platform": "win32-x64",
-  "sha256": "ae9e4b8dfcfe12489d94eb66af8c99df34403b46f5fe9172aadb2e801f332165",
-  "version": "0.1.3"
+  "sha256": "448619667128c71944fcb6978775f61578857b52527582681faea78da14ac205",
+  "version": "0.1.4"
 }

@@ -189,10 +189,10 @@
     "source": "https://codeload.github.com/temporalio/temporal/zip/refs/tags/v1.33.0"
   },
   {
-    "bytes": 296865,
+    "bytes": 297189,
     "license": "MIT",
     "name": "dsh-subagent-bridge-1.2.1.tgz",
-    "sha256": "90b910a59dc6e78e55197d61176ef6a3fb04b4240e19b740684e94d2fea165e9",
+    "sha256": "5edf6687f5da6794fd77dca5cdc4cd9b1165345c94fa6f4f3a35130799137f73",
     "source": "https://github.com/chunbo824-tech/dsh-subagent-bridge/commit/90c89811d84ac6397d50e335890fdda4099432b0"
   },
   {

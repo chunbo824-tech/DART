@@ -1,6 +1,6 @@
 {
   "name": "dsh-dart-manager",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "DART · Durable task ledgers, Codex hook setup and recovery in DeepSeek Harness for Windows x64",
   "author": "chunbo824-tech",
   "license": "MIT",
@@ -34,6 +34,7 @@
   "files": [
     "index.js",
     "install.js",
+    "desktop.js",
     "client.js",
     "release.json",
     "release.sig",
@@ -69,12 +70,13 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-react",
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
   },
   "publishConfig": {
     "access": "public"
   },
-  "dartRuntime": "0.1.3"
+  "dartRuntime": "0.1.4"
 }

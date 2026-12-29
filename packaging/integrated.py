@@ -54,7 +54,7 @@ def build(inputs, payload, out):
           }
           if(disposed)return
           for(const {kind,state} of list){
-            if(state==='bundled')modules[kind].factory(require).apply(ctx)
+            if(state==='bundled')modules[kind].factory(require).apply(ctx,kind==='bridge'?Panel:undefined)
           }
         }
         loadViews().catch(e=>console.warn('DART companion views:',e.message))

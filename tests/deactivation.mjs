@@ -12,7 +12,7 @@ for(const key of ['LOCALAPPDATA','CODEX_HOME','USERPROFILE','APPDATA','HOME','TM
  process.env[key]=join(root,key)
  mkdirSync(process.env[key])
 }
-execFileSync('tar',['-xf',join(out,'dsh-dart-manager-0.1.3.tgz'),'-C',root])
+execFileSync('tar',['-xf',join(out,'dsh-dart-manager-0.1.4.tgz'),'-C',root])
 const manager=await import(pathToFileURL(join(root,'package/install.js')))
 assert.equal(manager.root,join(root,'LOCALAPPDATA/DART/Manager'))
 await manager.perform({action:'install'})

@@ -6,8 +6,8 @@ import {join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {mkdirSync,readFileSync,writeFileSync,existsSync,mkdtempSync,cpSync} from 'node:fs'
 import assert from 'node:assert/strict'
-const [outArg,pw,scenario='fresh']=process.argv.slice(2)
-const out=resolve(outArg), release=join(out,'../release')
+const [outArg,pw,scenario='fresh',archiveBase]=process.argv.slice(2)
+const out=resolve(outArg), release=archiveBase?resolve(archiveBase):join(out,'../release')
 const {chromium}=createRequire(import.meta.url)(pw)
 const root=mkdtempSync(join(out,'隔离-'+scenario+'-')),home=join(root,'dsh'),profile=join(home,'profiles','compat')
 const local=join(root,'Local'),user=join(root,'user'),ptr=join(local,'DART/Manager/current.json')
@@ -70,7 +70,7 @@ async function run(test){
   page.setDefaultTimeout(30000)
   page.on('pageerror',e=>console.log('page',e.message.slice(0,180)))
   page.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().replace(/token=[^ ]+/g,'redacted').slice(0,180))})
-  page.on('response',async r=>{if(r.url().endsWith('/api/dart-manager'))console.log('DART',r.status(),(await r.text().catch(()=>'' )).slice(0,400))})
+  page.on('response',async r=>{if(r.url().endsWith('/api/dart-manager'))console.log('DART',r.status(),r.request().postDataJSON()?.action,(await r.text().catch(()=>'' )).slice(0,400))})
   await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000}).catch(()=>{throw Error('Isolated host navigation failed')})
   await sleep(4400)
   const button=name=>page.getByRole('button',{name,exact:true}).first()
@@ -92,9 +92,10 @@ const pnpm=join(process.env.APPDATA,'npm/node_modules/pnpm/pnpm.exe')
 function manage(...args){
  execFileSync(pnpm,[...args,'--offline','--ignore-scripts','--store-dir',join(root,'store')],{cwd:profile,env:{...env,CI:'true'},windowsHide:true,stdio:'inherit'})
 }
-const candidate=join(out,'dsh-dart-manager-0.1.3.tgz')
+const candidate=join(out,'dsh-dart-manager-0.1.4.tgz')
 const native=scenario==='native'
 const upgrade=scenario==='upgrade'
+const staleUpgrade=scenario==='refresh-upgrade'
 if(native)save()
 else if(scenario==='conflict'){declare('dsh-dart-manager',candidate);save()}
 else{
@@ -112,9 +113,17 @@ else{
   assert(json(ptr).active.startsWith('0.1.0-'))
   writeFileSync(join(local,'DART/Manager/state/retain.txt'),'preserve')
  }
+ if(staleUpgrade){
+  manage('add',join(release,'v013/publish/dsh-dart-manager-0.1.3.tgz'))
+  const seed="import('./node_modules/dsh-dart-manager/install.js').then(m=>m.perform({action:'install',offline:process.argv[1]})).then(()=>console.log(process.pid))"
+  const pid=Number(execFileSync(process.execPath,['-e',seed,join(release,'v013/payload/dart-0.1.3-win32-x64.dartpack')],
+    {cwd:profile,env,windowsHide:true,encoding:'utf8'}))
+  assert(Number.isSafeInteger(pid)&&pid>0&&json(ptr).active.startsWith('0.1.3-'))
+  writeFileSync(join(local,'DART/Manager/state/heartbeat.json'),JSON.stringify({stage:'worker',pid,time:1,errors:[]}))
+ }
  manage('add',candidate)
 }
-if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.3')
+if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.4')
 await run(async(page,button)=>{
  await button('Plugins').click()
  await sleep(650)
@@ -126,34 +135,200 @@ await run(async(page,button)=>{
    await button('Install').click()
    await button('Enable now').click({timeout:120000})
    await sleep(4500)
-   assert.equal(json(join(app,'package.json')).version,'0.1.3')
+   assert.equal(json(join(app,'package.json')).version,'0.1.4')
  }
  if(!await page.locator('.dart-view').count())await page.getByText(/DART · Tasks|DART 任务与恢复/).first().click()
  await sleep(1200)
  await page.getByText(/Bridge · 1.2.1/).first().waitFor({timeout:45000})
  await page.locator('.dart-view').first().waitFor()
  await page.screenshot({path:join(root,'settings.png')})
- const panel=page.locator('.dart-view').first(), init=panel.getByRole('button',{name:upgrade?'Upgrade or verify':'Initialize',exact:true})
+ const panel=page.locator('.dart-view').first(), init=panel.getByRole('button',{name:upgrade||staleUpgrade?'Initialize / upgrade':'Initialize',exact:true})
  assert.match(await page.locator('body').innerText(),/3 total/)
  const ep=json(endpoint)
  assert.equal(ep.port,port)
  const handshake=await fetch('http://127.0.0.1:'+port+'/mcp',{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+ep.token},body:JSON.stringify({id:1,jsonrpc:'2.0',method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'integration',version:'1'}}})})
- assert.equal((await handshake.json()).result.serverInfo.buildId,'e0933ceb0d7d')
- assert.equal(await button('Collaboration').count(),1)
+ assert.equal((await handshake.json()).result.serverInfo.buildId,legacy||scenario==='reuse'?'e0933ceb0d7d':'d78a14dd55ee')
+ assert.equal(await button(legacy||scenario==='reuse'?'Collaboration':'DART Projects').count(),1)
  assert.equal(await page.getByText('Codex Advisor',{exact:true}).count(),1)
- const states=(await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r4'},data:{action:'companions'}}))
+ const states=(await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r7'},data:{action:'companions'}}))
  assert.equal(states.status(),200)
  const entries=(await states.json()).result
  console.log(entries)
  if(scenario==='conflict'){assert(await init.isDisabled());assert.equal(entries[0].state,'incompatible')
- const denied=await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r4'},data:{action:'install',confirm:true}})
+ const denied=await page.request.post(new URL('/api/dart-manager',page.url()).href,{headers:{'x-dart-panel':'1','x-dart-build':'dart-r7'},data:{action:'install',confirm:true}})
  assert.equal((await denied.json()).error,'COMPONENT_CONFLICT')
  assert(!existsSync(ptr));return}
  if(legacy)assert.deepEqual(entries.map(c=>c.state),['reused',dormant?'bundled':'reused'])
  if(scenario==='reuse'){assert.deepEqual(entries.map(c=>c.state),['reused','reused']);assert(await init.isEnabled());return}
  assert(entries.every(c=>c.ok))
+ if(scenario==='refresh'||staleUpgrade){
+   const dir=join(root,'刷新验证'), manager=join(local,'DART/Manager')
+   const hb=join(manager,'state','heartbeat.json'), config=join(manager,'config','projects.json')
+   const control=name=>panel.getByRole('button',{name,exact:true})
+   const ask=async name=>{await control(name).click();await control('Confirm').click()}
+   const refresh=async()=>{
+     const response=page.waitForResponse(r=>r.url().endsWith('/api/dart-manager')&&r.request().postDataJSON()?.action==='inspect')
+     await control('Refresh').click()
+     const r=await response
+     assert(r.ok())
+     const snapshot=(await r.json()).result
+     await panel.getByText(snapshot.projectId+' · #'+snapshot.cursor.seq,{exact:true}).waitFor()
+     return snapshot
+   }
+   const current=()=>Object.values(json(config))[0]
+   const emit=event=>{
+     const folder=join(manager,'versions',json(ptr).active)
+     const data={cwd:dir,session_id:'refresh-check',hook_event_name:event,tool_name:'shell',tool_use_id:crypto.randomUUID()}
+     execFileSync(join(folder,'python/python.exe'),['-B',join(folder,'receiver.py')],{env,cwd:dir,windowsHide:true,input:JSON.stringify(data)})
+   }
+   mkdirSync(dir)
+   try{
+     if(staleUpgrade){
+       await panel.getByText('Temporal · Stale heartbeat',{exact:true}).waitFor()
+       await panel.getByText(/This runtime needs an upgrade/).waitFor()
+       assert.equal(await control('Open DART Projects').count(),0)
+       await control('中文').click()
+       await panel.getByText(/运行时需要升级/).waitFor()
+       await panel.getByText(/旧心跳已过期/).waitFor()
+       assert.equal(await control('前往 DART 项目管理').count(),0)
+       await page.screenshot({path:join(root,'upgrade-zh.png')})
+       await control('English').click()
+       console.log('stale 0.1.3 upgrade guidance PASS in both languages')
+     }
+     await init.click();await control('Confirm').click()
+     await Promise.race([
+       button('Choose workspace').waitFor({timeout:260000}),
+       panel.getByText(/^NOT_READY · /).waitFor({timeout:260000}).then(()=>{
+         throw Error('Service startup failed. Check the isolated heartbeat and pg.log.')
+       })
+     ])
+     await page.getByLabel('Project root',{exact:true}).fill(dir)
+     if(staleUpgrade)assert(json(ptr).previous.startsWith('0.1.3-')&&json(ptr).active.startsWith('0.1.4-'))
+     await ask('Create ledger and continue')
+     await panel.getByText('02 Connect Codex').waitFor()
+     await control('Workspace').click()
+     await panel.getByText('Automatic · Idle').waitFor()
+     emit('UserPromptSubmit');emit('PostToolUse')
+     for(let i=0;i<45&&!current().active;i++)await sleep(1000)
+     const run=current().active.run
+     const before=await refresh()
+     assert.equal(before.active.run,run)
+     const task=panel.getByLabel('Task ID, optional for full export')
+     await task.fill('Review')
+     emit('PostToolUse')
+     await sleep(7000)
+     const after=await refresh()
+     assert.equal(after.active.run,run)
+     assert.equal(after.observations,before.observations+1)
+     assert(after.cursor.seq>before.cursor.seq)
+     assert.equal(await task.inputValue(),'Review')
+     const count=n=>panel.getByText(new RegExp('^Review · .* · '+n+'$'))
+     await count(after.observations).waitFor()
+     await page.screenshot({path:join(root,'refreshed.png')})
+     console.log('same run refresh PASS',before.cursor.seq,after.cursor.seq,before.observations,after.observations)
+     emit('PostToolUse')
+     await count(after.observations+1).waitFor({timeout:45000})
+     console.log('background refresh PASS')
+     writeFileSync(join(dir,'progress.md'),'isolated refresh test')
+     await ask('Submit candidate')
+     const text=panel.getByRole('textbox',{name:'Review comment (required)'})
+     await text.fill('retain this draft')
+     const pending=await refresh()
+     assert(pending.review.candidateId)
+     assert.equal(await text.inputValue(),'retain this draft')
+     console.log('review draft PASS')
+     await button('Plugins').click()
+     await sleep(700)
+     if(!await page.locator('.dart-view').count())await page.getByText(/DART · Tasks|DART 任务与恢复/).first().click()
+     const forward=control('Open DART Projects')
+     await forward.waitFor()
+     await control('Runtime').click()
+     await ask('Stop services')
+     for(let i=0;i<65&&json(hb).stage!=='stopped';i++)await sleep(1000)
+     const stopped=json(hb)
+     assert.equal(stopped.stage,'stopped')
+     await control('Refresh').click()
+     await panel.getByText('Runtime not ready').waitFor()
+     assert.equal(await forward.count(),0)
+     try{
+       writeFileSync(hb,JSON.stringify({stage:'worker',time:1,pid:stopped.pid}))
+       await control('Refresh').click()
+       await panel.getByText('Temporal · Stale heartbeat',{exact:true}).waitFor()
+       assert.equal(await forward.count(),0)
+       await page.screenshot({path:join(root,'stale.png')})
+       console.log('stopped and stale guidance PASS')
+     }finally{writeFileSync(hb,JSON.stringify(stopped))}
+   }finally{
+     if(existsSync(ptr)&&(!existsSync(hb)||json(hb).stage!=='stopped'))writeFileSync(join(manager,'state','stop'),'stop')
+   }
+   return
+ }
+ if(native){
+   const one=join(root,'首个工作区'),two=join(root,'独立工作区')
+   for(const d of [one,two,env.CODEX_HOME])mkdirSync(d,{recursive:true})
+   const click=async name=>button(name).click()
+   const confirm=()=>click('Confirm')
+   try{
+     await init.click();await confirm()
+     await button('Choose workspace').waitFor({timeout:260000})
+     await page.screenshot({path:join(root,'projects.png')})
+     for(const dir of [one,two]){
+       if(dir===two){await click('Workspace');await click('＋ New project')}
+       await page.getByLabel('Project root',{exact:true}).fill(dir)
+       await click('Create ledger and continue');await confirm()
+       await page.getByLabel('Open Codex after setup').uncheck()
+       await click('Connect now');await confirm()
+       await page.getByText(/Hooks configured\./).first().waitFor()
+       await page.screenshot({path:join(root,dir===one?'connect.png':'shared.png')})
+     }
+     await click('Workspace')
+     await page.getByText('Project history',{exact:true}).waitFor()
+     await page.screenshot({path:join(root,'history.png')})
+     await click('Pause recording');await confirm()
+     await click('Resume recording');await confirm()
+     await button('Pause recording').waitFor()
+     await click('中文')
+     await page.getByText('历史项目',{exact:true}).waitFor()
+     await page.screenshot({path:join(root,'history-zh.png')})
+     const manager=join(local,'DART/Manager')
+     const projects=Object.values(json(join(manager,'config/projects.json')))
+     assert.deepEqual(projects.map(p=>p.root),[one,two])
+     assert(projects.every(p=>p.auto&&existsSync(p.database)))
+     const events=json(join(env.CODEX_HOME,'hooks.json')).hooks
+     assert.equal(Object.keys(events).length,8)
+     assert(Object.values(events).every(groups=>groups.length===1))
+     assert(!projects.some(p=>p.paused))
+     await click('English')
+     await page.getByText('Delete project',{exact:true}).click()
+     await page.getByLabel(/Enter project ID to delete/).fill(projects[1].projectId)
+     await click('Delete ledger')
+     await click('Cancel')
+     assert(existsSync(projects[1].database))
+     await click('Delete ledger')
+     await confirm()
+     await panel.getByText(/Ledger deleted.*backups.*sqlite/).first().waitFor()
+     await page.screenshot({path:join(root,'removed.png')})
+     assert(!existsSync(projects[1].database))
+     assert(existsSync(projects[0].database)&&existsSync(two))
+     assert.deepEqual(json(join(env.CODEX_HOME,'hooks.json')).hooks,events)
+     console.log('GUI first use PASS, pause/resume, cancellation and scoped removal verified')
+   }finally{
+     if(existsSync(ptr))writeFileSync(join(local,'DART/Manager/state/stop'),'stop')
+   }
+   return
+ }
  await init.click()
  await panel.getByRole('button',{name:'Confirm',exact:true}).click()
+ await page.getByText('Project setup',{exact:true}).first().waitFor({timeout:260000})
+ await button('Plugins').click()
+ await sleep(650)
+ if(!await page.locator('.dart-view').count())await page.getByText(/DART · Tasks|DART 任务与恢复/).first().click()
+ await button('Runtime').click()
+ await button('Stop services').click()
+ await button('Confirm').click()
+ const stopped=join(local,'DART/Manager/state/heartbeat.json')
+ for(let i=0;i<60&&json(stopped).stage!=='stopped';i++)await sleep(1000)
+ assert.equal(json(stopped).stage,'stopped')
  await panel.getByText('Verify installation',{exact:true}).waitFor({timeout:90000})
  assert(json(ptr).active.startsWith(json(join(app,'package.json')).dartRuntime+'-'))
  await button('Verify installation').click()
@@ -162,7 +337,7 @@ await run(async(page,button)=>{
  await panel.getByText('Health & next steps',{exact:true}).waitFor({timeout:10000})
  if(scenario==='fresh'){
   const hb=join(local,'DART/Manager/state/heartbeat.json')
-  assert(!existsSync(hb))
+  assert.equal(json(hb).stage,'stopped')
   writeFileSync(hb,JSON.stringify({stage:'failed',error:'TEMPORAL_SDK',detail:'TypeError register_namespace',time:1}))
   await panel.getByRole('button',{name:'Refresh',exact:true}).click()
   await panel.getByText(/TypeError register_namespace/).first().waitFor({timeout:10000})

@@ -1,18 +1,35 @@
-# DART 0.1.3 · Windows x64 · 一体化版
+# DART v0.1.4 · Windows x64
 
-仅用于 DSH 0.4.0-rc.1。添加 dsh-dart-manager@0.1.3 或一体化 tgz 并启用，进入 **插件 → DART 任务与恢复 → 设置 → 一键初始化**。确认本机安装后，打开「运行环境」校验文件。无需额外添加 Bridge 或 Quota。普通会话中的 DART 标签用于项目和 Codex 接入。服务启动、Hook 和自动交接需要单独配置。
+**DSH 0.4.0-rc.1** · [安装与使用 / Installation](https://github.com/chunbo824-tech/DART/blob/v0.1.4/README.md) · [npm](https://www.npmjs.com/package/dsh-dart-manager/v/0.1.4)
 
-内置 Bridge 1.2.1（e0933ceb0d7d）及 Quota 1.6.2，复用兼容的独立组件。遇到冲突请先核实已有版本，不要重复启用。管理器和运行时分别版本化，运行时为已签名 0.1.3。升级前请停止服务、移除受管 Hook 并处理活动任务。卸载前请先在设置中停用运行时。账本、备份和独立组件将保留。
+## 中文
+
+- 项目配置、历史账本和 Codex 接入集中到「DART 项目管理」。设置页负责初始化、版本及后台健康检查。
+- 多项目共用一组 Hook。默认模板在首次有效工具回执后启动两小时任务，支持提交 `progress.md` 和人工审核。
+- PostgreSQL 按版本迁移并核对历史，减少首次启动的时间戳冲突。独立健康检查连接避免 Worker 长轮询换连接时的误报。
+- 已验证隔离首装、中断恢复、真实桌面首条指令和人工审核。日常服务观测 17 分钟，三轮连接更替，未出现健康重试。真实额度耗尽及到期续接仍待验证。
+
+**安装**　在 DSH 插件页添加 `dsh-dart-manager@0.1.4` 或下载本页的一体化 tgz。启用后打开「设置 → 一键初始化」，选择项目并配置 Codex，手动审核目录和 Hook。仅用于可信单用户 Windows x64 电脑。内置 Bridge 1.2.1 和 Quota 1.6.2。
+
+**升级**　先备份并结算活动任务，移除受管 Hook，停止服务。升级后重启 DSH，初始化并重新接入 Codex。只在确认来源和路径后信任命令。
 
 ## English
 
-Integrated build for DSH 0.4.0-rc.1. Add and enable dsh-dart-manager@0.1.3 or the integrated tgz, then open **Plugins → DART · Tasks & recovery → Settings → Initialize**. Confirm and verify under Runtime. The conversation tab manages projects and Codex integration. Starting services and connecting hooks are separate actions.
+- DART Projects brings project setup, ledger history and Codex integration together. Plugin settings manage initialization, version and service health.
+- Multiple projects share managed hooks. The default template starts a two-hour task after the first qualifying tool result. Submit `progress.md` for human review.
+- PostgreSQL migrations advance one version at a time and verify history. A separate health channel avoids false alarms when long-poll connections rotate.
+- Isolated installs and recovery, a first desktop task and human review were tested. A 17-minute local observation covered three connection rotations with no health retries. Live quota exhaustion and automatic resumption remain unverified.
 
-Includes Bridge 1.2.1 (e0933ceb0d7d), Quota 1.6.2 and signed runtime 0.1.3. Compatible external plugins are reused. Resolve conflicts before setup. Stop services, remove managed hooks and settle active tasks before upgrading or deactivating. Deactivate before removing the bundle. Ledgers, backups and independent plugins are retained.
+**Install**　Add `dsh-dart-manager@0.1.4` in DSH Plugins or use the attached tgz. Enable it, open Settings → Initialize, select a workspace and connect Codex. Review the directory and hooks in Codex. Use a trusted single-user Windows x64 PC. Bridge 1.2.1 and Quota 1.6.2 are bundled.
 
+**Upgrade**　Back up, settle active tasks, remove managed hooks and stop services first. Restart DSH after upgrading, initialize and reconnect Codex. Review the new paths before trusting them.
 
-### 0.1.3 更新 / Changes
+## SHA-256
 
-新增 Temporal 健康检查自动恢复、人工批准与驳回、确认卡自动定位及插件版本检查。修复计划升级后有效人工验收的复核。若提示版本不一致，请从应用菜单退出 DSH 并重新打开。真实额度耗尽与到期续接仍待实测。
+`eb3f5c9e442b3e137265e0f6908358ab623005c0ab03e816e6e7dd95ccbab600`
 
-Adds Temporal health recovery, manual approval and rejection, confirmation scrolling and plugin compatibility checks. Preserves valid manual reviews across plan upgrades. Quit and reopen DSH if a version mismatch appears. Live quota exhaustion and resumption remain unverified.
+`dsh-dart-manager-0.1.4.tgz`
+
+保留已验证归档的原始字节，包内 README 的“本地候选”指验收时的构建标记。
+
+The archive preserves the exact tested build, including the “Local candidate” heading in its bundled README.

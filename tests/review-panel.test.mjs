@@ -6,13 +6,13 @@ import {healthOf,panelMatches} from '../dsh/plugin/index.js'
 const source=readFileSync(new URL('../dsh/plugin/client.js',import.meta.url),'utf8')
 for(const [lang,button,yes,decision] of [['zh','批准','确认','approve'],['en','Reject','Confirm','reject']]){
  test('manual decision '+lang, async()=>{
-  const info={panelBuild:'dart-r4',active:'test',platform:'win32-x64',projects:[],service:{stage:'worker',time:Date.now()/1000}}
+  const info={panelBuild:'dart-r7',active:'test',platform:'win32-x64',projects:[],service:{stage:'worker',time:Date.now()/1000}}
   info.health=healthOf(info)
   const selected={id:'isolated',cursor:{seq:20},tasks:[],review:{task:'Review',candidateId:'cand_one',artifacts:[{path:'progress.md',sha256:'a'.repeat(64)}]}}
   const values=[lang,1,info,{},selected]
   let cursor,Panel
   const writes=[]
-  const react={createElement:(type,props,...children)=>({type,props,children}),useEffect(){},useState(init){
+  const react={createElement:(type,props,...children)=>({type,props,children}),useEffect(){},useRef:current=>({current}),useState(init){
     const i=cursor++
     if(i>=values.length)values[i]=init
     return [values[i],v=>values[i]=v]
@@ -46,7 +46,7 @@ for(const [lang,button,yes,decision] of [['zh','批准','确认','approve'],['en
   await find(yes).props.onClick()
   assert.equal(writes.length,0)
   assert(JSON.stringify(nodes()).includes('RESTART_DSH'))
-  info.panelBuild='dart-r4'
+  info.panelBuild='dart-r7'
   find(button).props.onClick()
   await find(yes).props.onClick()
   assert.deepEqual(writes,[{action:'review',id:'isolated',task:'Review',candidateId:'cand_one',decision,reason:'checked',confirm:true}])
@@ -61,14 +61,14 @@ test('recovery is visible',()=>{
 test('backend rejects stale or missing UI build',()=>{
  assert.equal(panelMatches(null),false)
  assert.equal(panelMatches('old'),false)
- assert.equal(panelMatches('dart-r4'),true)
+ assert.equal(panelMatches('dart-r7'),true)
 })
 
 test('owner endpoint checks build before writing and preserves confirmation',async()=>{
  const {apply}=await import('../dsh/plugin/index.js')
  let endpoint
  apply({effect:fn=>fn(),connection:{admit:()=>({peer:{id:'test',principal:{kind:'owner'}}}),fetch:{register:r=>{endpoint=r}}}})
- for(const [build,confirm,expected] of [['old',true,'RESTART_DSH'],['dart-r4',false,'CONFIRM'],['dart-r4',true,'REVIEW_FIELDS']]){
+ for(const [build,confirm,expected] of [['old',true,'RESTART_DSH'],['dart-r7',false,'CONFIRM'],['dart-r7',true,'REVIEW_FIELDS']]){
   const response=await endpoint.fetch(new Request('http://localhost/api/dart-manager',{
    method:'POST',headers:{host:'localhost','x-dart-panel':'1','x-dart-build':build},
    body:JSON.stringify({action:'review',confirm})

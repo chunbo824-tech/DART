@@ -101,6 +101,7 @@ def bind(args,projects):
             if args.get("projectId")!=pid or str(ver)!=str(args.get("version")): raise ValueError("PLAN_ID_REQUIRED")
     else:
         src=root/"plan.v1.json"
+        if src.exists() and args.get("auto") is True:raise ValueError("EXPLICIT_PLAN")
         if src.exists():
             src=local(src,False)
             if src.stat().st_size>4194304:raise ValueError("PLAN_TOO_LARGE")
@@ -120,6 +121,9 @@ def bind(args,projects):
         finally:rt.close()
     record=dict(root=str(root),rootId=app_id(root),database=str(db),dbId=app_id(db),
                 projectId=pid,version=ver,readOnly=external,active=None)
+    if not external and args.get("auto") is True:
+        record.update(auto=True,inbox=uuid.uuid4().hex,sessions={})
+        write_hook_config(spath(key,record["inbox"]),STATE/(record["inbox"]+".json"))
     project_state(record)
     projects[key]=record
     save(PROJECTS,projects)
@@ -148,7 +152,7 @@ def snapshot(key,b,task=None):
     return dict(id=key,**b,checkpoint=state["checkpoint_status"],cursor=state["cursor"],
         tasks=[dict(id=t["id"],status=t["status"],title=t["spec"].get("title",""),
                     timeout=t["spec"].get("timeout_seconds")) for t in state["tables"]["tasks"]],
-        observations=sum(1 for _ in read_hook_spool(spath(key,running["run"]))) if running else 0,
+        observations=sum(1 for _ in frames(key,b)) if running else 0,
         reviewHistory=review_history(state["tables"]),review=manual_review.pending_review(state,task))
 
 def execution(b):
@@ -165,7 +169,7 @@ def release(rt):
         evidence={"kind":"operator_release","recovery_key":recovery,"operator_id":"local-dsh-owner"})
 
 def begin(key,b,args,projects):
-    if b["active"]:raise ValueError("ACTIVE_ATTEMPT")
+    if b["active"] or b.get("paused"):raise ValueError("ACTIVE_ATTEMPT")
     session=args.get("session","").strip()
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}",session):raise ValueError("CODEX_SESSION_REQUIRED")
     run=uuid.uuid4().hex
@@ -180,10 +184,53 @@ def begin(key,b,args,projects):
         started=rt.start_worker(run,args["task"])
         b["active"]=dict(run=run,session=session,task=args["task"],attempt=started["attempt_id"],
                          generation=started["candidate_generation"],deadline=started["deadline"])
+        if args.get("automatic"):
+            b["sessions"][session].update(state="running",run=run)
         save(PROJECTS,projects)
         rt.store.checkpoint()
     finally:rt.close()
     return snapshot(key,b)
+
+def route(key,b,projects):
+    """Only local, opted-in template projects. No tools or automatic acceptance."""
+    if not b.get("auto") or b.get("paused") or b["readOnly"]:return
+    sessions=b["sessions"]
+    from routing import observe
+    changed=observe(sessions,read_hook_spool(spath(key,b["inbox"])))
+    if changed:save(PROJECTS,projects)
+    if b["active"]:return
+    for sid,rec in sessions.items():
+        if rec["state"]!="queued":continue
+        state=project_state(b)
+        tasks=state["tables"]["tasks"]
+        ready=[t for t in tasks if t["status"]=="ready"]
+        if not ready:
+            if not all(t["status"]=="completed" for t in tasks):return
+            plan=max(state["tables"]["plans"],key=lambda p:p["plan_version"])["plan"]
+            plan["plan_version"]+=1
+            task=load(HERE/"example.json")["tasks"][0]
+            task["id"]="Review"+str(plan["plan_version"])
+            plan["tasks"].append(task)
+            rt=execution(b)
+            try:
+                rt.load_plan("extend-"+rec["first"],validate_plan(plan,Path(b["root"])))
+                rt.store.checkpoint()
+            finally:rt.close()
+            b["version"]=plan["plan_version"]
+            save(PROJECTS,projects)
+        elif len(ready)==1:task=ready[0]
+        else:return
+        begin(key,b,dict(session=sid,task=task["id"],automatic=True),projects)
+        return
+
+def frames(key,b):
+    active=b["active"]
+    rec=b.get("sessions",{}).get(active["session"],{})
+    if rec.get("run")==active["run"]:
+        for oid,event in read_hook_spool(spath(key,b["inbox"])):
+            if oid>=rec["first"] and (event.get("session_id") or event.get("thread_id"))==active["session"]:
+                yield oid,event
+    yield from read_hook_spool(spath(key,active["run"]))
 
 def ingest(key,b):
     from types import SimpleNamespace
@@ -194,7 +241,7 @@ def ingest(key,b):
     with Store(b["database"]) as store:
         seen=STATE/"receipts"/active["run"]
         seen.mkdir(exist_ok=True,parents=True)
-        for oid,event in read_hook_spool(spath(key,active["run"])):
+        for oid,event in frames(key,b):
             if (seen/oid).exists(): continue
             if event.get("session_id",event.get("thread_id"))!=active["session"]: continue
             ingest_observation(SimpleNamespace(store=store),task_id=active["task"],
@@ -277,7 +324,7 @@ def command(args):
     action=args["action"]
     if action=="info":
         import temporalio
-        return dict(version="0.1.3",python=sys.version.split()[0],sdk=temporalio.__version__)
+        return dict(version="0.1.4",python=sys.version.split()[0],sdk=temporalio.__version__)
     with lock():
         repair_hook()
         projects=load(PROJECTS,{})
@@ -290,8 +337,33 @@ def command(args):
         key=args.get("id")
         if key not in projects:raise ValueError("SELECT_PROJECT")
         b=projects[key]
+        if action=="route":return route(key,b,projects)
+        if action=="pause":
+            if b["active"] or b["readOnly"]:raise ValueError("ACTIVE_ATTEMPT")
+            b["paused"]=not b.get("paused")
+            save(PROJECTS,projects)
+            return snapshot(key,b)
         if action=="inspect":return snapshot(key,b,args.get("task"))
-        if action=="begin":return begin(key,b,args,projects)
+        if action=="begin":
+            return begin(key,b,dict(session=args.get("session",""),task=args["task"]),projects)
+        if action=="delete":
+            if b["active"] or b["readOnly"] or args.get("name")!=b["projectId"]:
+                raise ValueError("DELETE_REFUSED")
+            project_state(b)
+            db=local(b["database"],False)
+            if db!=HOME/"data"/key/"ledger.sqlite":raise ValueError("DELETE_REFUSED")
+            out=HOME/"backups"/key/(uuid.uuid4().hex+".sqlite")
+            out.parent.mkdir(exist_ok=True,parents=True)
+            with Store(db,read_only=True) as s:s.backup(out)
+            if app_id(local(db,False))!=b["dbId"]:raise ValueError("IDENTITY_CHANGED")
+            del projects[key]
+            save(PROJECTS,projects)
+            try:db.unlink()
+            except OSError:
+                projects[key]=b
+                save(PROJECTS,projects)
+                raise
+            return dict(path=str(out))
         if action=="sync":return dict(added=ingest(key,b))
         if action=="detach":
             if b["active"]:raise ValueError("ACTIVE_ATTEMPT")
@@ -334,6 +406,8 @@ def command(args):
                 rt.store.checkpoint()
                 if rt.get("activity_attempts",a["attempt"])["status"]=="started":
                     raise ValueError("ATTEMPT_UNSETTLED")
+                rec=b.get("sessions",{}).get(a["session"],{})
+                if rec.get("run")==a["run"]:rec["state"]="closed"
                 b["active"]=None
                 save(PROJECTS,projects)
             finally:rt.close()

@@ -2,7 +2,16 @@ window.__ModuleLoader__.load({
   id:'dsh-dart-manager',
   factory(require){
     const React=require('react'), h=React.createElement, use=React.useState
-    const panelBuild='dart-r4'
+    const panelBuild='dart-r7'
+    const componentsReady=list=>Array.isArray(list)&&list.length===2&&
+      ['bridge','quota'].every(kind=>list.some(c=>c.kind===kind&&c.ok===true))
+    function readyForProjects(info){
+      const svc=info.health?.service
+      return info.panelBuild===panelBuild&&!info.restartRequired&&!info.installing&&!info.checkFailed&&
+        !!info.targetRuntime&&info.active===info.targetRuntime&&info.health?.runtime?.state==='installed'&&
+        svc?.state==='running'&&svc.stage==='worker'&&!svc.stale&&svc.pid>0&&svc.time>0&&
+        Math.abs(Date.now()-svc.time*1000)<30000&&componentsReady(info.companions)
+    }
     const locate=el=>{
       if(!el)return
       el.scrollIntoView({block:'nearest',behavior:'instant'})
@@ -19,6 +28,7 @@ window.__ModuleLoader__.load({
       if(!resp.ok||data.error)throw Error(data.error||'REQUEST_FAILED')
       return data.result
     }
+    let host
     function Panel({settings=false}){
       const [lang,language]=use(()=>localStorage.getItem('dart.ui')||(/zh/i.test(navigator.language)?'zh':'en'))
       const t=(zh,en)=>lang==='zh'?zh:en
@@ -27,15 +37,84 @@ window.__ModuleLoader__.load({
       const [ask,confirm]=use(null)
       const [reviewText,writeReview]=use(''),[reviewDone,doneReview]=use(null)
       const restart=t('DART 面板和后台版本不一致。请从应用菜单退出 DSH 并重新打开，然后刷新。','DART panel and backend differ. Quit DSH from the app menu, reopen it, then refresh.')
+      const requests=React.useRef({epoch:0,polling:false})
       const update=async()=>set(await bridge({action:'overview'}))
-      React.useEffect(()=>{update().catch(e=>error(e.message))},[])
       React.useEffect(()=>{writeReview('');doneReview(null)},[selected?.id])
+      React.useEffect(()=>{writeReview('')},[selected?.review?.candidateId])
+      // A late read must not replace a newer selection, decision or confirmation.
+      async function refresh(mode='manual'){
+        const background=mode==='poll',r=requests.current
+        if(busy||ask||(background&&r.polling))return
+        const epoch=++r.epoch
+        if(background)r.polling=true
+        else{wait('refresh');error('')}
+        try{
+          const next=await bridge({action:'overview'})
+          if(r.epoch!==epoch)return
+          set(next)
+          if(mode==='open'&&readyForProjects(next))openProjects(next)
+          if(settings||!selected)return
+          const binding=next.projects?.find(b=>b.id===selected.id)
+          if(!binding){
+            if(Array.isArray(next.projects)||!next.active){
+              select(null);show(null);change({newProject:true});tab(1)
+            }
+            throw Error('SELECT_PROJECT')
+          }
+          // The run identifier stays constant as individual Hook events arrive.
+          if(background&&!binding.active&&!selected.active&&!!binding.paused===!!selected.paused)return
+          const detail=await bridge({action:'inspect',id:selected.id})
+          if(r.epoch!==epoch)return
+          if(detail?.id!==selected.id)throw Error('SELECT_PROJECT')
+          select(detail)
+        }catch(e){
+          if(r.epoch!==epoch)return
+          if(settings)set(previous=>({...previous,checkFailed:true}))
+          if(!background||e.message==='SELECT_PROJECT')error(e.message)
+        }finally{
+          if(background)r.polling=false
+          else wait('')
+        }
+      }
+      React.useEffect(()=>{refresh('initial');return ()=>{requests.current.epoch++}},[])
       React.useEffect(()=>{
-        if((!info.active&&!settings)||busy)return
-        const id=setInterval(()=>update().catch(()=>{}),12000)
+        if((!info.active&&!settings)||busy||ask)return
+        const id=setInterval(()=>refresh('poll'),12000)
         return ()=>clearInterval(id)
-      },[info.active,busy])
-      const tips={RESTART_DSH:restart,CONFIRM:restart,
+      },[info.active,busy,ask,selected])
+      const openProjects=next=>{
+        sessionStorage.setItem('dart.open','1')
+        const bundled=next.companions?.some(c=>c.kind==='bridge'&&c.state==='bundled')
+        host.layout.selectPanel(bundled?'dsh-subagent-bridge':'dart-projects')
+        window.dispatchEvent(new Event('dart:projects'))
+      }
+      async function initialize(){
+        await bridge({action:'verify'})
+        let next=await bridge({action:'overview'})
+        if(['stopped','failed','stale'].includes(next.health.service.state))
+          await bridge({action:'start',confirm:true})
+        for(let i=0;i<120;i++){
+          await new Promise(ok=>setTimeout(ok,1500))
+          next=await bridge({action:'overview'})
+          set(next)
+          if(next.health.service.state==='failed')break
+          if(readyForProjects(next)){
+            openProjects(next)
+            return
+          }
+        }
+        throw Error('NOT_READY')
+      }
+      async function choose(){
+        try{
+          const root=await host.uiWorkspace.pickDirectory()
+          if(root)change({root})
+        }catch{error('PICKER')}
+      }
+      const tips={EXPLICIT_PLAN:t('检测到 plan.v1.json，请通过高级选项导入计划，避免自动启动未经确认的任务。','Use advanced import for existing plan.v1.json. Auto-start is disabled for custom plans.'),
+        NOT_READY:t('服务未就绪，请查看运行环境，修复后点击前往项目管理。','Service not ready. Check Runtime and retry.'),
+        PICKER:t('无法使用目录选择器，请粘贴完整路径。','Picker unavailable. Paste the full path.'),
+        RESTART_DSH:restart,CONFIRM:restart,
         COMPONENT_CONFLICT:t('请处理下方组件冲突，再刷新。','Resolve component conflicts below and refresh.'),
         BUSY:t('请先停止服务，移除接入并完成活动任务。','Stop the service, disconnect hooks and settle open tasks.'),
         FILE:t('请使用本地 .dartpack 文件的完整路径。','Enter a full local path to the .dartpack file.'),
@@ -44,6 +123,7 @@ window.__ModuleLoader__.load({
         SIGNATURE:t('签名无效，请重新获取官方包。','Signature invalid. Obtain a new release.'),
         OWNER_REQUIRED:t('需在本机 DSH 所有者窗口操作。','Use the local DSH owner window.'),
         INSTALL_LOCK:t('另一个操作尚未结束。异常退出后请参考故障排查。','Another operation holds the lock. After a crash see troubleshooting.'),
+        CONTROL_BUSY:t('后台正在同步。请稍后刷新账本，核对任务状态。','The worker is syncing. Refresh the ledger shortly and check the task status.'),
         SELECT_READY_7200:t('请选择 7200 秒且状态为 ready 的任务。','Choose a ready task with a 7200-second timeout.'),
         FileNotFoundError:t('请检查路径和任务要求的输出文件。','Check the paths and required task outputs.'),
         PLAN_ID_REQUIRED:t('请核对现有账本的项目 ID 和计划版本。','Check project ID and plan version against the ledger.'),
@@ -106,6 +186,7 @@ window.__ModuleLoader__.load({
         TEMPLATE:t('内置 Temporal 配置模板不匹配，请换取同版官方运行时并校验安装。','The bundled Temporal configuration template does not match. Obtain the matching official runtime and verify it.')
       }
       async function call(payload){
+        requests.current.epoch++
         const action=payload.action
         wait(action);say('');error('');confirm(null)
         if(['inspect','candidate','begin','expire'].includes(action)){writeReview('');doneReview(null)}
@@ -114,12 +195,30 @@ window.__ModuleLoader__.load({
           if(['preview','enable','remove'].includes(action))show(result)
           if(['inspect','begin','expire','candidate','review'].includes(action)){select(result);tab(1)}
           if(action==='review'){writeReview('');doneReview({id:payload.id,task:payload.task,candidateId:payload.candidateId,decision:payload.decision,reason:payload.reason})}
-          if(action==='bind'){select(await bridge({action:'inspect',id:result.id}));change({});tab(1)}
-          if(action==='detach'){select(null);change({})}
-          if(action==='install')tab(3)
+          if(action==='bind'){
+            select(await bridge({action:'inspect',id:result.id}))
+            change({});localStorage.setItem('dart.selected',result.id)
+            show(null);tab(result.readOnly?1:2)
+          }
+          if(action==='inspect'){localStorage.setItem('dart.selected',payload.id);change({})}
+          if(action==='pause')select(result)
+          if(action==='connect'){
+            show(result)
+          }
+          if(action==='detach'||action==='delete'){localStorage.removeItem('dart.selected');select(null);change({newProject:true});tab(1)}
+          if(action==='install'){tab(3);await initialize()}
           if(action==='uninstall'||action==='rollback'){select(null);show(null);tab(0)}
           say(action==='review'?(payload.decision==='approve'?t('已批准候选 ','Approved candidate '):t('已驳回候选 ','Rejected candidate '))+payload.candidateId+'\n'+t('审核意见：','Review comment: ')+payload.reason:
             result.path&&result.sha256?result.path+'\nSHA-256  '+result.sha256:
+            action==='connect'?[
+              t('Hook 已写入。','Hooks configured.'),
+              result.desktop?.account==='login'?t('未检测到登录账号，请先在 Codex 登录。','Sign in to Codex first.'):null,
+              result.desktop?.launch==='requested'?t('已请求 Codex 打开下方目录。请确认侧栏项目。','Requested that Codex open this folder. Check the sidebar.'):
+              t('请在 Codex 添加或打开下方目录。','Open or add this folder in Codex.'),
+              result.projectRoot,
+              t('在设置 → Hooks 信任 8 条 DART 命令。仅信任目录还不够。然后在项目中新建对话。','Trust all eight DART commands in Settings → Hooks. Folder trust is separate. Start a new project chat.')
+            ].filter(Boolean).join('\n'):
+            action==='delete'?t('已删除项目账本。备份位置 ','Ledger deleted. Backup saved to ')+result.path:
             action==='backup'||action==='diagnostic'?result.path:
             action==='sync'?t('新增记录 ','New observations ')+result.added:
             action==='start'||action==='stop'?t('已请求；请求不等于已运行，请以健康状态/心跳为准并刷新。','Request sent; this does not mean running. Check health or the heartbeat and refresh.'):
@@ -135,16 +234,20 @@ window.__ModuleLoader__.load({
       const btn=(label,fn,hot=false,disabled=false)=>h('button',{type:'button',disabled:!!disabled,onClick:fn,className:hot?'dr-hot':''},label)
       function action(label,op,extra={},text='',hot=false,disabled=false){
         const a={action:op,...extra}
-        return btn(label,()=>text?confirm({label,text,a}):call(a),hot,disabled||busy||ask||(!!text&&(info.panelBuild!==panelBuild||info.restartRequired)))
+        return btn(label,()=>{
+          if(!text)return call(a)
+          requests.current.epoch++
+          confirm({label,text,a})
+        },hot,disabled||busy||ask||(!!text&&(info.panelBuild!==panelBuild||info.restartRequired)))
       }
       const field=(label,name,placeholder='')=>h('label',null,label,h('input',{value:form[name]||'',placeholder,autoComplete:'off',spellCheck:false,
         onChange:e=>change({...form,[name]:e.target.value})}))
       const yes=t('确认','Confirm'),cancel=t('取消','Cancel')
       const installed=!!info.active
-      const pages=[t('初始化','Setup'),t('项目','Projects'),t('接入','Connect'),t('运行环境','Runtime')]
+      const pages=[t('初始化','Setup'),t('工作区','Workspace'),t('接入','Connect'),t('运行环境','Runtime')]
       const indices=settings?[0,3]:[1,2]
       const companions=info.companions||[]
-      const blocked=companions.length!==2||companions.some(c=>!c.ok)
+      const blocked=!componentsReady(companions)
       const labels={
         bundled:t('内置（宿主已加载）','Bundled (loaded in host)'),
         reused:t('复用兼容组件（宿主已加载）','Reusing compatible plugin (loaded in host)'),
@@ -183,7 +286,7 @@ window.__ModuleLoader__.load({
       const serviceNext={
         recovering:t('正在重试健康检查或重新连接。稍后刷新，无需重复启动。','Retrying health check or reconnecting. Refresh shortly without starting again.'),
         degraded:t('后台服务仍在运行。请检查活动任务与账本，刷新后再提交候选。','Worker active. Check affected tasks and ledgers before submitting.'),
-        unavailable:t('先在“初始化”手动安装运行时并校验安装；安装不会自动启动服务。','Install and verify the runtime manually under Setup; installation never starts services.'),
+        unavailable:t('请先完成一键初始化。','Initialize the runtime first.'),
         stopped:t('在“运行环境”手动启动服务；请求发出后等待 worker 阶段并刷新，请求不等于已运行。','Start services manually under Runtime. After requesting, wait for the worker stage and refresh; a request does not mean running.'),
         running:t('服务已运行。升级、回滚或停用前请先在“运行环境”手动停止；关闭 DSH 不会停止后台服务。','Services are running. Stop them manually under Runtime before upgrading, rolling back or deactivating. Closing DSH does not stop them.'),
         starting:t('启动中，请等待 worker 阶段并刷新；若失败或超过 30 秒无心跳，请导出诊断并检查端口/日志，勿删除数据库或 PID 文件。','Startup in progress. Wait for the worker stage and refresh. If it fails or has no heartbeat for 30 seconds, export diagnostics and check ports/logs; do not delete the database or PID files.'),
@@ -201,7 +304,7 @@ window.__ModuleLoader__.load({
         t('正在读取本机安装状态。','Reading local installation state.')
       const runtimeNext=runtime.state==='incomplete'
         ?t('文件缺失不等于可用；请在“运行环境”手动校验安装或重新升级/校验，不会自动覆盖、修复或启动服务。','Missing files mean the runtime is not ready. Verify or reinstall manually under Runtime; nothing is overwritten, repaired or started automatically.')
-        :t('在“运行环境”手动校验安装。已安装或文件存在不等于服务正在运行，也不会自动写入 Hook、启动服务或启用 Bridge/Quota。','Verify the installation manually under Runtime. Installed files do not mean services are running, and never write hooks, start services or enable Bridge/Quota automatically.')
+        :t('初始化会校验文件并启动服务，Hook 需在项目管理单独配置。','Setup verifies files and starts services. Connect hooks separately in Projects.')
       const projectName=projectHealth.state==='unavailable'?t('不可用','Unavailable'):
         projectHealth.state==='unknown'?t('无法读取','Unreadable'):
         projectHealth.count?t('已绑定 '+projectHealth.count+' 个',projectHealth.count+' bound'):t('未绑定','Not bound')
@@ -210,7 +313,7 @@ window.__ModuleLoader__.load({
         projectHealth.count?t('活动任务：'+projectHealth.active+' 个。已绑定不代表账本完整性已经校验。','Active attempts: '+projectHealth.active+'. A binding does not mean ledger integrity has been verified.'):
         t('尚未绑定项目账本。','No project ledger is bound.')
       const projectNext=projectHealth.state==='unavailable'
-        ?t('先在“初始化”手动安装运行时，再到“项目”绑定本地目录；不会自动绑定。','Install the runtime manually under Setup, then bind a local directory under Projects; nothing is bound automatically.')
+        ?t('请先初始化，再前往项目管理。','Initialize first, then open DART Projects.')
         :projectHealth.state==='unknown'
         ?t('刷新状态并在“项目”核对绑定；不要自动重绑。','Refresh and verify bindings under Projects; do not rebind automatically.')
         :projectHealth.count
@@ -223,7 +326,18 @@ window.__ModuleLoader__.load({
         :hookHealth.state==='not_configured'?t('未检测到受管 Hook 配置记录。','No managed hook configuration is recorded.')
         :hookHealth.state==='unavailable'?t('运行时尚未安装，无法读取 Hook 配置。','Runtime not installed; hook configuration is unavailable.')
         :t('未能确认 Hook 配置状态。','Hook configuration state could not be confirmed.')
-      const hookNext=t('接入不会自动发生：请在“接入”手动预览，核对当前 hooks.json 后备份并确认，再到 Codex 审核信任。刷新或初始化不会写入 Hook。','Connecting is never automatic: preview under Connect, verify the current hooks.json, back up and confirm, then review trust in Codex. Refresh or setup never writes hooks.')
+      const ready=readyForProjects(info)
+      const restartNeeded=!!info.panelBuild&&info.panelBuild!==panelBuild||info.restartRequired
+      const upgrade=installed&&info.targetRuntime&&info.active!==info.targetRuntime
+      const setupHint=info.checkFailed?t('无法获取最新运行状态，请刷新。','Unable to check current status. Refresh to retry.'):
+        busy==='install'||info.installing?t('正在初始化并检查后台服务，请稍候。','Initializing and checking services. Please wait.'):
+        blocked?tips.COMPONENT_CONFLICT:
+        upgrade?t('运行时需要升级。请在“初始化”点击“一键初始化 / 升级”。','This runtime needs an upgrade. Under Setup, choose Initialize / upgrade.'):
+        runtime.state!=='installed'?runtimeNext:
+        svc.state==='running'&&!ready?t('未能确认最新的 Worker 心跳，请刷新运行环境。','A recent worker heartbeat could not be confirmed. Refresh Runtime.'):
+        serviceNext
+      const hookNext=ready?t('前往 DART 项目管理 → 项目配置 → 接入，完成配置后在 Codex 信任新增 Hook。','Open DART Projects → Workspace → Connect, then trust new hooks in Codex.'):
+        t('运行环境就绪后再配置 Hook。','Configure hooks once the runtime is ready.')
       const companionSummary=c=>['bundled','reused'].includes(c.state)
         ?(c.kind==='bridge'
           ?t('宿主已加载；本地回执匹配当前 DSH 进程与端口。实际 MCP 调用请在 Bridge 面板确认。','Loaded in host; local receipt matches this DSH process and port. Confirm live MCP calls in the Bridge panel.')
@@ -243,6 +357,13 @@ window.__ModuleLoader__.load({
       }[c.state]||t('请核对组件与宿主状态后手动处理；不会自动接入。','Check the companion and host state and resolve manually; nothing connects automatically.'))
       const choices=info.projects||[]
       const id=selected?.id
+      React.useEffect(()=>{
+        if(settings||!choices.length||selected||form.newProject||busy||problem)return
+        const last=localStorage.getItem('dart.selected')
+        const match=choices.find(b=>b.id===last)||choices[choices.length-1]
+        call({action:'inspect',id:match.id})
+      },[choices.length,busy,problem])
+      const current=choices.find(b=>b.id===id)
       const textOf=value=>typeof value==='string'||typeof value==='number'?String(value):''
       const decisionName=value=>({approve:t('已批准','Approved'),approved:t('已批准','Approved'),
         reject:t('已驳回','Rejected'),rejected:t('已驳回','Rejected')})[value]||''
@@ -285,33 +406,43 @@ window.__ModuleLoader__.load({
           section(t('Windows x64 · 用户级安装','Windows x64 · Per-user setup'),
             p(info.target||'—'),
             p(!info.platform?t('检查中…','Checking…'):installed?t('当前运行时 ','Active runtime ')+info.active:t('运行时尚未安装','Runtime not installed')),
-            p(t('包含 DART Core、Python、Node.js、PostgreSQL 和 Temporal。安装、启动服务、写入 Hook 与启用 Bridge/Quota 都是独立的手动步骤，不会自动执行。','Includes DART Core, Python, Node.js, PostgreSQL and Temporal. Installation, service start, hook writes and Bridge/Quota activation are separate manual steps; none runs automatically.')),
+            p(t('安装并校验运行环境，启动 PostgreSQL 和 Temporal。系统重启后，下次打开 DSH 会恢复服务。手动停止可关闭自动恢复。','Install and verify the runtime, start PostgreSQL and Temporal. Reopen DSH after a reboot to resume. Stop services to disable recovery.')),
             ...companions.map(c=>h('div',{className:'dr-band'+(c.ok?'':' dr-bad'),key:c.kind},(c.kind==='bridge'?'Bridge':'Quota')+' · '+c.version+' · '+labels[c.state])),
             p(t('仅报告内置/复用与连通状态，保留独立安装和原有配置；不会自动启用 Bridge 或 Quota。','Reports bundled/reused and connectivity state only. Independent plugins and settings are preserved; Bridge and Quota are never enabled automatically.')),
-            field(t('离线包完整路径，留空使用内置包','Full offline path, leave empty for bundled runtime'),'offline','C:\\Downloads\\dart-0.1.3-win32-x64.dartpack'),
-            row(action(form.offline?t('离线安装','Install offline'):(installed?t('升级或校验','Upgrade or verify'):t('一键初始化','Initialize')),'install',{offline:form.offline||''},
-              (form.offline||(info.embedded?t('内置签名包','Signed package'):'GitHub Releases'))+' → '+info.target+'\n'+Math.ceil((info.bytes||0)/1048576)+' MiB · '+t('仅在验签及运行时自检成功后切换。','Switch only after signature and runtime checks.'),true,blocked||info.platform!=='win32-x64'),
+            field(t('离线包完整路径，留空使用内置包','Full offline path, leave empty for bundled runtime'),'offline','C:\\Downloads\\dart-0.1.4-win32-x64.dartpack'),
+            row(action(form.offline?t('离线安装','Install offline'):(installed?t('一键初始化 / 升级','Initialize / upgrade'):t('一键初始化','Initialize')),'install',{offline:form.offline||''},
+              (form.offline||(info.embedded?t('内置签名包','Signed package'):'GitHub Releases'))+' → '+info.target+'\n'+Math.ceil((info.bytes||0)/1048576)+' MiB · '+t('验签通过后启动本地数据库与 Temporal，并在重新打开 DSH 时恢复服务。仅用于可信单用户电脑，Temporal 回环接口未鉴权。','Start the database and Temporal after verification and resume when DSH reopens. Trusted single-user PCs only. Temporal loopback is unauthenticated.'),true,blocked||info.platform!=='win32-x64'),
               busy==='install'?btn(cancel,()=>bridge({action:'cancel'}).catch(e=>error(e.message))):null)),
           section(t('版本与移除','Versions & removal'),p((info.active||'—')+'  /  '+(info.previous||'—')),
             p(t('卸载前请先停止服务、移除 DART Hook、结算活动任务并停用运行时。直接在宿主移除插件不会清理这些内容。','Stop services, remove DART hooks, settle active tasks and deactivate before removal. Removing the plugin in DSH alone does not clean up these resources.')),
             row(action(t('回切上一版','Roll back'),'rollback',{},t('仅切换已验签程序，保留当前数据。','Restore the verified program only. Keep current data.'),false,!info.previous),
               action(t('停用运行时','Deactivate'),'uninstall',{},t('停止使用此版本，保留安装文件、账本与备份。随后可在 DSH 移除管理插件。','Keep files, ledgers and backups. Remove the manager separately in DSH.'),false,!installed)))),
         ()=>h(React.Fragment,null,
-          section(t('项目账本','Project ledgers'),
-            ...choices.map(b=>h('div',{key:b.id,style:{marginTop:8}},action(b.projectId+' · v'+b.version,'inspect',{id:b.id},'',b.id===id),p(b.root))),
-            !choices.length&&p(t('尚未绑定项目。','No projects bound.'))),
+          row(btn(t('＋ 新建项目','＋ New project'),()=>{requests.current.epoch++;select(null);change({newProject:true});show(null);say('');error('')},false,busy||ask),
+            selected&&btn(t('Codex 接入','Codex setup'),()=>tab(2),true,busy||ask||selected.readOnly)),
+          !selected&&section(t('01   选择工作区','01   Choose a workspace'),
+            p(t('选择或新建文件夹。账本单独保存在 DART 用户目录，项目源码不变。','Choose or create a folder. Your ledger stays in DART user data, outside source control.')),
+            btn(t('选择工作区','Choose workspace'),choose,true,busy||ask),
+            field(t('项目根目录','Project root'),'root','C:\\Projects\\MyWork'),
+            p(t('普通对话只记录会话。首次工具执行回执启动两小时任务，交付 progress.md 后人工验收。','Prompts register sessions. The first tool result starts a two-hour task. Submit progress.md for human review.')),
+            action(t('创建账本并继续','Create ledger and continue'),'bind',{root:form.root,auto:true},
+              (form.root||'')+'\n'+t('允许此目录收到首个工具回执后自动启动记录。不会发起模型请求或自动验收。','Allow automatic recording after the first tool result here. No model calls or automatic approval.'),true,!form.root)),
+          selected&&section(t('当前项目','Current project'),p(selected.root),
+            p((selected.paused?t('暂停记录','Paused'):selected.auto?t('自动记录','Automatic'):t('手动管理','Manual'))+' · '+(selected.active?t('执行中','Running'):t('空闲','Idle'))),
+            selected.auto&&p(t('已登记会话 ','Sessions ')+Object.keys(current?.sessions||{}).length+' · '+t('等待执行 ','Queued ')+Object.values(current?.sessions||{}).filter(s=>s.state==='queued').length),
+            !selected.readOnly&&row(action(selected.paused?t('恢复记录','Resume recording'):t('暂停记录','Pause recording'),'pause',{id},selected.root,false,!!selected.active))),
           selected&&section(selected.projectId+' · #'+selected.cursor.seq,p(selected.database),p('Checkpoint · '+selected.checkpoint),
             ...selected.tasks.map(x=>h('div',{key:x.id},btn(x.id+'  /  '+x.status,()=>change({...form,task:x.id}),form.task===x.id),p(x.title))),
             field(t('任务 ID，可留空导出全项目','Task ID, optional for full export'),'task'),
             row(action(t('导出恢复文件','Export RESUME'),'resume',{id,task:form.task},t('在用户目录生成只读恢复上下文，文件可能包含项目资料。','Write a private recovery context. It can contain project information.'),true),
               action(t('备份','Back up'),'backup',{id},t('创建独立 SQLite 快照。','Create a SQLite snapshot.')),
-              action(t('解除绑定','Detach'),'detach',{id},t('仅解除管理关系，保留账本和历史。','Remove the binding only. Preserve the ledger and history.'))),
+              action(t('解除绑定','Detach'),'detach',{id},t('仅解除管理关系，保留账本和历史。','Remove the binding only. Preserve the ledger and history.'),false,!!selected.active)),
             selected.readOnly?p(t('外部账本只读','Read-only external ledger')):
             selected.active?h('div',null,p(selected.active.task+' · '+new Date(selected.active.deadline*1000).toLocaleString()+' · '+selected.observations),
               row(action(t('同步','Sync'),'sync',{id},t('登记新 Hook 观察记录。','Ingest new observations.')),
                 action(t('提交候选','Submit candidate'),'candidate',{id,run:selected.active.run},t('对计划输出计算摘要并提交，不登记验收。','Hash declared outputs and submit for review. No acceptance.')),
                 action(t('结算过期','Settle expiry'),'expire',{id,run:selected.active.run},t('只结算已到期任务，不延长或重试。','Settle only when due. No extension or retry.')))):
-              h('div',null,field(t('目标 Codex 线程 ID','Target Codex thread ID'),'session'),
+              selected.auto?p(t('在此目录的 Codex 新对话中发送任务。新会话排队等待当前候选验收。','Send your task in a new Codex conversation in this directory. Other sessions wait for review.')):h('div',null,field(t('目标 Codex 线程 ID','Target Codex thread ID'),'session'),
               action(t('开始两小时任务','Start two-hour task'),'begin',{id,task:form.task,session:form.session},
                 t('在本地账本创建 Attempt，限定根目录和 Codex 线程，不调用模型。','Open an attempt for this root and thread. No model call.')+'\n'+selected.root+'\n'+(form.task||'')+' / '+(form.session||''),false,!form.task||!form.session))),
           reviewSection,
@@ -321,30 +452,43 @@ window.__ModuleLoader__.load({
               p(t('审核意见：','Comment: ')+r.reason),
               p(t('验证记录：','Verification: ')+(r.verificationId||t('待核对','Pending'))+' · '+(r.verdict||'—')),
               ...r.artifacts.map(a=>p(a.path+' · SHA-256 '+a.sha256))))),
-          section(t('新增绑定','New binding'),field(t('项目根目录','Project root'),'root','C:\\Projects\\MyWork'),
+          choices.length>0&&section(t('历史项目','Project history'),
+            ...choices.map(b=>h('div',{key:b.id,className:'dr-project'},row(
+              action(b.projectId+' · v'+b.version,'inspect',{id:b.id},'',b.id===id),
+              h('small',null,b.active?t('执行中','Running'):b.paused?t('已暂停','Paused'):b.readOnly?t('只读','Read only'):t('已绑定','Bound'))),p(b.root)))),
+          selected&&!selected.readOnly&&h('details',null,h('summary',null,t('删除项目','Delete project')),
+            field(t('输入项目 ID 确认删除 ','Enter project ID to delete ')+selected.projectId,'deleteName'),
+            action(t('删除账本','Delete ledger'),'delete',{id,name:form.deleteName},selected.root+'\n'+t('先备份，再删除受管账本和绑定。项目源码和其他项目不受影响。','Back up and delete this managed ledger and binding. Project files and other projects are preserved.'),false,!!selected.active||form.deleteName!==selected.projectId)),
+          !selected&&h('details',null,h('summary',null,t('高级 · 自定义计划或只读导入','Advanced · Custom plan or read-only import')),
             field(t('已有账本路径，留空新建','Existing ledger path, leave empty to create'),'ledger'),
             form.ledger?h('div',null,field(t('项目 ID','Project ID'),'projectId'),field(t('计划版本','Plan version'),'version')):
               p(t('读取根目录 plan.v1.json。没有时建立示例任务 Review，输出为 progress.md。','Reads plan.v1.json in the root. Otherwise creates a sample Review task expecting progress.md.')),
             action(t('绑定项目','Bind project'),'bind',{root:form.root,ledger:form.ledger,projectId:form.projectId,version:form.version},
               (form.root||'')+'\n'+(form.ledger?t('只读导入 ','Import read-only ')+form.ledger:t('在 DART 用户目录新建账本。','Create a new ledger under DART.')),true,!form.root))),
-        ()=>section(t('Codex 处理器','Codex handlers'),p(info.codex),
-          p(t('只为已启动的任务采集指定线程和精确工作目录的事件元数据。原始消息与命令正文不进入队列。Bridge 的 MCP 与 Quota 请在各自面板独立启用。','Only active tasks with a matching thread and exact working directory collect event metadata. Raw messages and command bodies are excluded. Configure Bridge MCP and Quota separately.')),
-          p(t('Hook 配置：','Hook configuration: ')+hookName+' · '+hookSummary+'\n'+hookNext),
+        ()=>section(t('02   接入 Codex','02   Connect Codex'),
+          p(selected?.root||t('请先选择项目。','Choose a project first.')),
+          p(t('一套公共 Hook 按工作目录和会话分流。重复配置不会重复写入。Bridge 编排与 Quota 由各自面板管理。','Shared hooks route by project root and session. Reconnecting is idempotent. Bridge orchestration and Quota have separate controls.')),
+          p(t('请在 Codex 设置 → Hooks 手动信任新增的 8 条命令。如不了解操作方法，可向 DSH 求助，使用电脑操作能力协助完成。','Trust the new hooks in Codex. You can ask DSH for computer-use assistance.')),
+          p(t('若未登录，请先登录。若桌面项目列表未显示此路径，请手动添加上方目录，再新建对话。','Sign in if needed. If this folder is missing in Codex, add it manually and start a new chat there.')),
+          h('label',null,h('input',{type:'checkbox',checked:!form.noLaunch,onChange:e=>change({...form,noLaunch:!e.target.checked})}),t('配置后打开 Codex','Open Codex after setup')),
+          action(t('一键配置','Connect now'),'connect',{id,launch:!form.noLaunch},t('备份并合并八个 DART Hook。勾选打开时会查询本机账号状态并请求打开项目。不会修改信任设置。','Merge eight DART hooks with a backup. Opening checks local sign-in and requests the folder. Trust settings stay unchanged.')+'\n'+info.codex,true,!selected||selected.readOnly||selected.paused),
+          p(hookName+' · '+hookSummary),
+          h('details',null,h('summary',null,t('高级 · 全局 Hook 管理（影响所有项目）','Advanced · Global hooks (all projects)')),
           action(t('预览配置','Preview changes'),'preview',{},'',true),
           preview&&h('div',null,p(preview.path),p(preview.events.join(' · ')),
             p(t('现有组数 ','Existing groups ')+preview.existing+' · '+(preview.matches?t('已写入，信任需在 Codex 核查','Written. Check trust in Codex.'):t('尚未应用当前版本','Current configuration pending'))),
             row(action(t('备份并接入','Back up & connect'),'enable',{token:preview.token},t('备份现有文件，合并 8 个处理器。请在 Codex 审核授权。','Back up the file and merge eight handlers. Review trust in Codex.')+'\n'+preview.path,true),
-              action(t('移除 DART Hook','Remove DART hooks'),'remove',{token:preview.token},t('仅移除未被修改的受管处理器。','Only remove unchanged managed entries.'),false,!preview.managed)))),
+              action(t('移除 DART Hook','Remove DART hooks'),'remove',{token:preview.token},t('仅移除未被修改的受管处理器。','Only remove unchanged managed entries.'),false,!preview.managed))))),
         ()=>h(React.Fragment,null,
           section(t('运行时文件','Runtime files'),p(info.active),
             ...Object.entries(info.binaries||{}).map(([name,found])=>p(name+' · '+(found?t('已部署','Present'):t('文件缺失','Missing')))),
-            p(t('文件存在不代表服务已启动，也不代表完整性通过校验。请手动校验安装；不会自动启动服务。','Presence does not mean services are running or integrity is verified. Verify installation manually; services never start automatically.'))),
+            p(t('可在此重新校验安装。服务运行状态以上方心跳为准。','Recheck installation here. See heartbeat above for service status.'))),
           section(t('后台调度 · 实验性','Background scheduler · Experimental'),
           p('Temporal · '+serviceName+' · '+service+(svc.pid?' · PID '+svc.pid:'')+(svc.time?' · '+stamp:'')),
           p(serviceSummary),
           serviceHint&&p(t('处理建议：','Guidance: ')+serviceHint),
           p(t('仅限可信单用户计算机。PostgreSQL 使用本地密码，Temporal 回环接口未鉴权。启动后独立运行，收集事件并处理到期。关闭 DSH 不会停止服务。','For trusted single-user PCs only. PostgreSQL uses a local password. Temporal loopback has no authentication. Runs independently, collects events and processes deadlines after DSH exits.')),
-          row(action(t('启动服务','Start services'),'start',{},t('允许在本机启动数据库、Temporal 和截止时间 Worker？','Start the local database, Temporal and deadline worker?'),true),
+          row(action(t('启动服务','Start services'),'start',{},t('启动本地数据库、Temporal 和 Worker，允许在重新打开 DSH 时恢复？手动停止可取消。','Start the local database, Temporal and worker and recover on DSH launch until manually stopped?'),true),
             action(t('停止服务','Stop services'),'stop',{},t('停止 DART 服务。队列保留。','Stop DART services and keep the queue.')))),
           section(t('诊断','Diagnostics'),p(t('自动建窗与额度续接未启用。请手动转交恢复文件。','Automatic desktop creation and quota resumption are off. Transfer the recovery file manually.')),
             p(t('健康检查失败时，先导出诊断并保留账本、备份与 PID 文件；不要删除数据库或自动接管未知进程。','When a health check fails, export diagnostics and keep ledgers, backups and PID files. Do not delete the database or take over unknown processes.')),
@@ -356,29 +500,40 @@ window.__ModuleLoader__.load({
       const healthRows=[
         healthRow('runtime',t('运行时安装','Runtime install'),runtimeName,runtimeSummary,runtimeNext,runtime.state==='incomplete'?'dr-bad':''),
         healthRow('service',t('后台服务','Background service'),serviceName,serviceSummary,[serviceNext,serviceHint].filter(Boolean).join('\n'),svc.state==='failed'?'dr-bad':['stale','degraded'].includes(svc.state)?'dr-warn':''),
-        healthRow('projects',t('项目账本','Project ledgers'),projectName,projectSummary,projectNext,projectHealth.state==='unknown'?'dr-warn':''),
+        healthRow('projects',t('项目账本','Project ledgers'),projectName,projectSummary,ready?projectNext:'',projectHealth.state==='unknown'?'dr-warn':''),
         healthRow('hooks',t('Codex Hook 配置','Codex hook configuration'),hookName,hookSummary,hookNext),
         ...companions.map(c=>healthRow(c.kind+'-health',(c.kind==='bridge'?'Bridge':'Quota')+' · '+c.version,labels[c.state]||c.state,companionSummary(c),companionNext(c),c.ok?'':'dr-bad'))
       ]
       const healthSection=section(t('健康状态与下一步','Health & next steps'),
-        p(t('以下只读取当前状态，不测试未上报的连通性；安装、启动服务、写入 Hook 和启用 Bridge/Quota 均须手动操作，禁止自动接入。','These checks only read reported state and do not test connectivity that is not reported. Installing, starting services, writing hooks and enabling Bridge/Quota all require manual actions; nothing connects automatically.')),
+        p(t('运行环境、项目绑定与 Hook 信任分开管理。','Runtime, project binding and hook trust are separate steps.')),
         ...healthRows)
-      return h('div',{className:'dart-view'},h('style',null,css),h('main',null,
-        row(h('h2',null,'DART'),h('small',{style:{flex:1}},'v0.1.3 · '+t('实验版','Experimental')),
-          btn(t('刷新','Refresh'),()=>update().catch(e=>error(e.message)),false,!!busy),
+      return h('div',{className:'dart-view'},h('style',null,css+'.dart-view{min-height:0;flex:1}.dart-view .dr-tabs{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:#85899018;margin-top:14px}.dart-view .dr-tabs button{border:none;font-weight:500}.dart-view .dr-tabs button.dr-hot{color:inherit;background:#92959c33;box-shadow:0 1px 3px #12151c1a}.dart-view main{padding-top:16px}.dart-view button:hover{background-color:#88929918}.dart-view button.dr-hot:hover{background-color:#066556}.dart-view main{max-width:900px}.dart-view input[type=checkbox]{width:auto;display:inline;margin-right:8px}.dart-view details,.dart-view .dr-project{padding:14px 0;border-bottom:1px solid #89929b30}.dart-view summary{cursor:pointer}.dart-view section{background:#8798a406;border-radius:16px}.dart-view button{border-radius:11px}.dart-view button.dr-hot{background:#08796c}.dart-view hr{border:0;border-top:1px solid #89929b38;margin:22px 0}'),h('main',null,
+        row(h('h2',null,settings?'DART':t('项目配置','Project setup')),h('small',{style:{flex:1}},'v0.1.4 · '+t('实验版','Experimental')),
+          btn(t('刷新','Refresh'),()=>refresh(),false,busy||ask),
           btn(t('English','中文'),()=>{const next=lang==='zh'?'en':'zh';language(next);localStorage.setItem('dart.ui',next)})),
-        row(...indices.map(i=>h('button',{type:'button',key:i,disabled:(!installed&&i>0)||!!ask,className:page===i?'dr-hot':'',onClick:()=>{tab(i);say('');error('')}},pages[i]))),
-        Object.keys(info).length>0&&(info.panelBuild!==panelBuild||info.restartRequired)&&h('div',{role:'alert',className:'dr-band dr-bad'},restart),
+        h('div',{className:'dr-tabs'},...indices.map(i=>h('button',{type:'button',key:i,disabled:(!installed&&i>0)||!!ask,className:page===i?'dr-hot':'',onClick:()=>{tab(i);say('');error('')}},pages[i]))),
+        restartNeeded&&h('div',{role:'alert',className:'dr-band dr-bad'},restart),
         ask&&h('section',{ref:locate,tabIndex:-1,className:'dr-confirm',role:'alertdialog','aria-label':ask.label},h('h3',null,ask.label),p(ask.text),row(btn(cancel,()=>confirm(null)),btn(yes,()=>call({...ask.a,confirm:true}),true))),
         (busy||problem||note)&&h('div',{role:'status',ref:problem?locate:null,tabIndex:-1,className:'dr-band'+(problem?' dr-bad':'')},busy?t('处理中…','Working…'):problem?problem+' · '+(tips[problem]||t('请查看下方健康状态，刷新或导出诊断；不要删除账本、数据库或 PID 文件。','Review the health status below, refresh or export diagnostics; do not delete ledgers, databases or PID files.')):note),
-        healthSection,
+        settings&&installed&&!restartNeeded&&(ready&&busy!=='install'
+          ?section(t('下一步','Next step'),p(t('打开 DART 项目管理 → 项目配置，选择文件夹并接入 Codex。','Open DART Projects → Project setup to choose a folder and connect Codex.')),
+            btn(t('前往 DART 项目管理','Open DART Projects'),()=>refresh('open'),true,busy||ask))
+          :section(t('运行环境尚未就绪','Runtime not ready'),
+            p('Temporal · '+serviceName),p(setupHint),
+            upgrade&&p(t('目标版本 ','Target build ')+info.targetRuntime),
+            upgrade&&['running','starting','degraded','recovering'].includes(svc.state)&&p(t('升级前请先在“运行环境”停止服务。','Stop services under Runtime before upgrading.')),
+            upgrade&&svc.state==='stale'&&p(t('旧心跳已过期。升级会先核对进程，遇到冲突请查看运行环境。','The old heartbeat expired. Setup checks the process first. Check Runtime if there is a conflict.')),
+            !busy&&page===0&&!upgrade&&!blocked&&btn(t('查看运行环境','View runtime'),()=>tab(3),false,ask))),
+        settings&&page===3&&healthSection,
         !installed&&!settings?p(t('请先进入 插件 → DART 任务与恢复 → 设置 → 一键初始化。','Open Plugins → DART → Settings → Initialize first.')):panel[installed?page:0]()))
     }
-    return {inject:['slots','locale'],apply(ctx){
+    return {inject:['slots','locale','layout','uiWorkspace'],apply(ctx){
+      host=ctx
       ctx.slots.inject('plugins.bundle.settings',()=>ctx.slots.register({
         name:'plugins.bundle.settings',id:'dart-initialize',order:10
       },({subject})=>subject?.kind==='bundle'&&subject.pkg.name==='dsh-dart-manager'&&subject.pkg.enabled?h(Panel,{settings:true}):null))
       // DART_COMPANION_CLIENTS
+      ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:'dart-projects'},Panel))
       ctx.slots.inject('conversation.view',()=>ctx.slots.register({
         name:'conversation.view',id:'dart-manager',order:25,label:()=>'DART'
       },Panel))

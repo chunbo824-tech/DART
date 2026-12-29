@@ -6,6 +6,7 @@ import {join,resolve,isAbsolute,dirname,relative,basename} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
+import {openWorkspace} from './desktop.js'
 
 const local=process.env.LOCALAPPDATA || join(homedir(),'AppData','Local')
 export const root=join(local,'DART','Manager')
@@ -135,7 +136,33 @@ function launch(folder,args,detach=false){
   return spawn(python,['-B','-X','utf8',...args],{cwd:folder,windowsHide:true,env:cleanEnv(),
     stdio:detach?'ignore':['pipe','pipe','ignore'],detached:detach})
 }
-async function request(folder,args){
+// Only wait when acquisition explicitly failed. A timeout, lost response, or
+// unknown result must never cause a command to be sent again.
+async function acquireWithWait(attempt,code){
+  for(const delay of [0,180,400,800,1400]){
+    if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
+    try{return await attempt()}
+    catch(e){if(e.code!==code)throw e}
+  }
+  throw Error(code==='EEXIST'?'INSTALL_LOCK':'CONTROL_BUSY')
+}
+function request(folder,args){
+  return readControlReply(basename(folder),args,()=>control(folder,args))
+}
+export async function readControlReply(build,args,invoke){
+  // In this signed control.py, candidate can only return BUSY before
+  // acquiring the control lock. A run ID also prevents a stale submission.
+  const wait=args.action==='status'||args.action==='inspect'||
+    (args.action==='candidate'&&args.run&&build===label(manifest))
+  return acquireWithWait(async()=>{
+    const obj=await invoke()
+    if(obj.error==='BUSY'&&wait&&!('result' in obj))
+      throw Object.assign(Error('CONTROL_BUSY'),{code:'DART_CONTROL_LOCK'})
+    if(obj.error)throw Error(obj.error)
+    return obj.result
+  },'DART_CONTROL_LOCK')
+}
+async function control(folder,args){
   const p=launch(folder,[join(folder,'control.py')])
   const timer=setTimeout(()=>p.kill(),120000)
   try{
@@ -147,9 +174,7 @@ async function request(folder,args){
       p.stdin.on('error',()=>{})
       p.stdin.end(JSON.stringify(args))
     })
-    const obj=JSON.parse(output)
-    if(obj.error)throw Error(obj.error)
-    return obj.result
+    return JSON.parse(output)
   }finally{clearTimeout(timer)}
 }
 const serviceState=async()=>await optional(join(root,'state','heartbeat.json'))
@@ -167,16 +192,48 @@ async function verifyTree(id){
   await unpack(await readFile(join(root,'cache',m.name)),folder,m,null,true)
   return folder
 }
+const intentFile=join(root,'state','service-intent.json')
+export function absentWorker(hb){
+  if(!hb||['stopped','failed'].includes(hb.stage))return true
+  if(!Number.isInteger(hb.pid)||hb.pid<=0||!Number.isFinite(hb.time)||hb.time>Date.now()/1000+5)return false
+  try{process.kill(hb.pid,0);return false}
+  catch(e){return e.code==='ESRCH'}
+}
+async function startService(folder,id){
+  const hb=await serviceState()
+  requireOk(absentWorker(hb),'BUSY')
+  await unlink(join(root,'state','stop')).catch(e=>{if(e.code!=='ENOENT')throw e})
+  const p=launch(folder,[join(folder,'service.py')],true)
+  await new Promise((ok,fail)=>{p.once('spawn',ok);p.once('error',fail)})
+  p.unref()
+  await atomic(intentFile,{enabled:true,id})
+  return {requested:true}
+}
+// Rejoin only an installation the owner explicitly started. No task registration,
+// OS login task or external supervisor. Re-check after taking the installation lock.
+export async function restoreOnHostStart(){
+  if(!existsSync(intentFile))return false
+  return guard(async()=>{
+    const intent=await optional(intentFile)
+    const id=(await optional(pointer))?.active
+    if(!intent?.enabled||id!==intent.id||id!==label(manifest)||existsSync(join(root,'state','stop')))return false
+    const hb=await serviceState()
+    if(hb?.stage==='stopped'||!absentWorker(hb))return false
+    const folder=await verifyTree(id)
+    await startService(folder,id)
+    return true
+  })
+}
 async function quiescent(folder){
   const s=await request(folder,{action:'status'})
   const heartbeat=await serviceState()
   requireOk(!s.projects.some(p=>p.active)&&!s.hook&&
-    (!heartbeat||['stopped','failed'].includes(heartbeat.stage)),'BUSY')
+    absentWorker(heartbeat),'BUSY')
 }
 async function guard(fn){
   await init()
   const path=join(root,'state','setup.lock')
-  const file=await open(path,'wx').catch(()=>{throw Error('INSTALL_LOCK')})
+  const file=await acquireWithWait(()=>open(path,'wx'),'EEXIST')
   try{
     await file.writeFile(JSON.stringify({pid:process.pid,time:Date.now()}))
     return await fn()
@@ -189,7 +246,7 @@ export async function perform(args){
   const cur=await optional(pointer)
   if(op==='overview'){
     const platform=process.platform+'-'+process.arch
-    const info={target:root,embedded:existsSync(payload),version:manifest.version,platform,bytes:manifest.bytes,
+    const info={target:root,embedded:existsSync(payload),version:manifest.version,targetRuntime:label(manifest),platform,bytes:manifest.bytes,
       codex:join(process.env.CODEX_HOME||join(homedir(),'.codex'),'hooks.json'),active:cur?.active,
       previous:cur?.previous,installing:!!change}
     if(cur?.active){
@@ -208,6 +265,7 @@ export async function perform(args){
       const {folder}=await descriptor(last.active)
       await quiescent(folder)
     }
+    if(op==='uninstall'||op==='rollback')await atomic(intentFile,{enabled:false})
     if(op==='uninstall'){
       await atomic(pointer,{active:null,previous:last?.active??last?.previous})
       return {disabled:true}
@@ -255,20 +313,21 @@ export async function perform(args){
     const id=(await optional(pointer))?.active
     requireOk(id,'INSTALL_FIRST')
     const {folder}=await descriptor(id)
+    if(op==='connect'){
+      const project=await request(folder,{action:'inspect',id:args.id})
+      requireOk(!project.readOnly&&!project.paused,'READ_ONLY')
+      const preview=await request(folder,{action:'preview'})
+      const result=preview.matches?preview:await request(folder,{action:'enable',token:preview.token})
+      const desktop=args.launch===true?await openWorkspace(project.root):{launch:'off'}
+      return {...result,projectRoot:project.root,desktop}
+    }
     if(op==='verify'){
       await verifyTree(id)
       return request(folder,{action:'info'})
     }
-    if(op==='start'){
-      const hb=await serviceState()
-      requireOk(!hb||Date.now()/1000-hb.time>90||['failed','stopped'].includes(hb.stage),'BUSY')
-      await unlink(join(root,'state','stop')).catch(e=>{if(e.code!=='ENOENT')throw e})
-      const p=launch(folder,[join(folder,'service.py')],true)
-      await new Promise((ok,fail)=>{p.once('spawn',ok);p.once('error',fail)})
-      p.unref()
-      return {requested:true}
-    }
+    if(op==='start')return startService(folder,id)
     if(op==='stop'){
+      await atomic(intentFile,{enabled:false})
       await writeFile(join(root,'state','stop'),'stop')
       return {requested:true}
     }

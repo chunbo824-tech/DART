@@ -11,6 +11,8 @@ from google.protobuf.duration_pb2 import Duration
 from deadline import Deadline
 from control import HERE, HOME, STATE, PROJECTS, load, save, lock, ingest, command
 from postgres_paths import postgres_root
+from postmaster import check_postmaster
+from temporal_schema import migrate, snapshot
 
 def status(stage,**extra):
     # Windows readers can briefly deny replacement while the dashboard refreshes.
@@ -70,7 +72,8 @@ def stack():
                 status("initdb")
                 call(pg/"initdb.exe","-D","db","-U","temporal","--pwfile="+str(data/password),
                      "-A","scram-sha-256","--locale=C","-E","UTF8")
-            if Path("db/postmaster.pid").exists():raise RuntimeError("PG_ALREADY_RUNNING")
+            if check_postmaster(pg,Path("db")):
+                record_incident("reconnecting","PG_RECOVERY",1,0)
             status("postgres")
             call(pg/"pg_ctl.exe","-D","db","-l","pg.log","-o","-h 127.0.0.1 -p "+port["5432"],"-w","start")
             try:
@@ -79,10 +82,24 @@ def stack():
                 sql=rel/"temporal/temporal-sql-tool.exe"
                 status("schema")
                 for db,name in [("temporal","temporal"),("temporal_visibility","visibility")]:
-                    for idx,step in enumerate([["create"],["setup","-v","0.0"],["update","-d",str(rel/"temporal/schema"/name/"versioned")]]):
+                    def run_sql(*step):
+                        call(sql,"--plugin","postgres12","-p",port["5432"],"-u","temporal","--db",db,*step,SQL_PASSWORD=pw)
+                    for idx,step in enumerate([["create"],["setup","-v","0.0"]]):
                         stamp=Path(f"{name}-{idx}.done")
                         if stamp.exists():continue
-                        call(sql,"--plugin","postgres12","-p",port["5432"],"-u","temporal","--db",db,*step,SQL_PASSWORD=pw)
+                        run_sql(*step)
+                        stamp.write_text("1.33.0")
+                    stamp=Path(f"{name}-2.done")
+                    if not stamp.exists():
+                        directory=rel/"temporal/schema"/name/"versioned"
+                        def update(target):
+                            if (STATE/"stop").exists():
+                                raise RuntimeError("STOP_REQUESTED")
+                            status("schema",database=name,target=target)
+                            run_sql("update","-d",str(directory),"-v",target)
+                        report=migrate(directory,lambda: snapshot(pg,port["5432"],db,pw),
+                                       update)
+                        save(STATE/f"schema-{name}.json",report)
                         stamp.write_text("1.33.0")
                 source=(rel/"temporal/server.yaml").read_text(encoding="utf8")
                 source=re.sub(r"  pprof:.*?  metrics:","  metrics:",source,flags=re.S)
@@ -135,6 +152,12 @@ async def health(client):
         if exc.status not in TRANSIENT:raise
         return "health "+exc.status.name
 
+async def health_client(address):
+    # Temporal rotates frontend connections. A long poll can keep a draining
+    # HTTP/2 channel alive, cancelling the next unary call on that channel.
+    # Keep the probe on a separate reusable connection, with no hidden retries.
+    return await Client.connect(address, namespace="dart")
+
 async def supervise(server,address):
     # Keep the DB and server alive during transport recovery. A fresh worker
     # always uses the persisted run ID with REJECT_DUPLICATE.
@@ -171,6 +194,7 @@ async def manage(server,address):
                     workflow_execution_retention_period=Duration(seconds=604800)),timeout=timedelta(seconds=4))
             except RPCError as e:
                 if e.status!=RPCStatusCode.ALREADY_EXISTS:raise
+            probe=await health_client(address)
             break
         except (TypeError, AttributeError) as exc:
             raise RuntimeError("TEMPORAL_SDK") from exc
@@ -184,7 +208,7 @@ async def manage(server,address):
     async with Worker(client,task_queue=queue,workflows=[Deadline]):
         while not (STATE/"stop").exists():
             if server.poll()!=None:raise RuntimeError("SERVER_EXIT")
-            problem=await health(client)
+            problem=await health(probe)
             if problem:
                 misses+=1
                 delay=2**(misses-1) if misses<3 else 0
@@ -197,6 +221,15 @@ async def manage(server,address):
                 misses=0
             errors=[]
             for key,b in load(PROJECTS,{}).items():
+                if b.get("auto") and not b.get("paused"):
+                    try:
+                        await asyncio.to_thread(command,dict(action="route",id=key))
+                        b=load(PROJECTS,{}).get(key,{})
+                    except ValueError as e:
+                        # A concurrent panel operation holds the lock. Retry at the next poll.
+                        if str(e)!="BUSY":errors.append(type(e).__name__)
+                        continue
+                    except Exception as e:errors.append(type(e).__name__)
                 a=b.get("active")
                 if not a or b["readOnly"]:continue
                 try:
@@ -226,6 +259,7 @@ if __name__=="__main__":
                     with stack() as params:asyncio.run(supervise(*params))
                     break
                 except RuntimeError as failure:
+                    if str(failure)=="STOP_REQUESTED":break
                     if str(failure)!="SERVER_EXIT" or attempt==3:raise
                     delay=2**attempt
                     record_incident("reconnecting","SERVER_EXIT",attempt+1,delay)

@@ -10,7 +10,7 @@ def rejected(fn,*args):
     except ValueError:return
     raise AssertionError("accepted conflict")
 
-with tempfile.TemporaryDirectory(prefix="DART 中文 ' ") as d:
+with tempfile.TemporaryDirectory(prefix="DART 中文 ' ",dir=os.getenv("DART_TEST_PARENT")) as d:
     home=Path(d)
     write_hook_config(home/'spool',home/'generated.json')
     gen=(home/'generated.json').read_bytes()
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="DART 中文 ' ") as d:
     q=queue.Queue()
     def err():
         for i,line in enumerate(proc.stderr):
-            pass
+            if i<3 and line.startswith("Error:"):print(line[:750])
     threading.Thread(target=err,daemon=True).start()
     def reader():
         for line in proc.stdout:q.put(json.loads(line))

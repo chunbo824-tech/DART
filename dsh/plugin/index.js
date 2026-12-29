@@ -1,10 +1,10 @@
 import {readFileSync as readPanelFile} from 'node:fs'
 import {createHash as panelHash} from 'node:crypto'
-const panelBuild='dart-r4'
+const panelBuild='dart-r7'
 function diskBuild(){
   try{
     const hash=panelHash('sha256')
-    for(const file of ['index.js','client.js','install.js','package.json'])
+    for(const file of ['index.js','client.js','install.js','desktop.js','package.json'])
       hash.update(readPanelFile(new URL(file,import.meta.url)))
     return hash.digest('hex')
   }catch{return null}
@@ -14,11 +14,11 @@ export function panelMatches(build){
   return build===panelBuild && !!loadedBuild && loadedBuild===diskBuild()
 }
 import {inspect} from './companions.js'
-import { perform } from './install.js'
+import { perform, restoreOnHostStart } from './install.js'
 export const name='dart-manager'
 export const inject=['connection','connection.authentication']
 const verbs=new Set(['companions','overview','install','rollback','uninstall','cancel','start','stop','verify',
-  'diagnostic','bind','inspect','preview','enable','remove','begin','sync','resume','backup','detach','candidate','expire','review'])
+  'pause','delete','connect','diagnostic','bind','inspect','preview','enable','remove','begin','sync','resume','backup','detach','candidate','expire','review'])
 const read=new Set(['overview','companions','inspect','preview','verify','cancel'])
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
 const STALE_HEARTBEAT_MS=30000
@@ -66,6 +66,9 @@ export function healthOf(info){
   }
 }
 export function apply(ctx){
+  if(typeof ctx.get==='function'){
+    restoreOnHostStart().catch(()=>console.warn('DART: scheduler recovery unavailable. Check Runtime.'))
+  }
   ctx.effect(()=>ctx.connection.fetch.register({
     path:'/api/dart-manager',methods:['POST'],requestBody:'buffered',
     async fetch(request){

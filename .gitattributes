@@ -1,3 +1,12 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+
+# Preserve the byte layout of the v0.1.4 Windows release inputs on checkout.
+runtime/manual_review.py text eol=crlf
+dsh/plugin/bridge.js text eol=crlf
+dsh/plugin/quota.js text eol=crlf
+runtime/postmaster.py -text
+runtime/routing.py -text
+dsh/plugin/desktop.js -text
+dsh/plugin/cordis.patch.yml -text

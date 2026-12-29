@@ -16,12 +16,14 @@ def receive():
     if not file.exists():return
     for key,b in json.loads(file.read_bytes()).items():
         a=b.get("active")
-        if not a or b["readOnly"] or session!=a["session"] or time.time()>=a["deadline"]:continue
+        if b["readOnly"] or b.get("paused"):continue
+        direct=a and session==a["session"] and time.time()<a["deadline"]
+        if not direct and not b.get("inbox"):continue
         if Path(cwd)!=Path(b["root"]):continue
         from control import local,app_id,spath
         if app_id(local(cwd))!=b["rootId"] or app_id(local(b["database"],False))!=b["dbId"]:return
         from dart_core.codex_hooks import receive_hook
-        receive_hook(spath(key,a["run"]),raw)
+        receive_hook(spath(key,a["run"] if direct else b["inbox"]),raw)
         return
 
 if __name__=="__main__":
