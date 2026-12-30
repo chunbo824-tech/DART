@@ -1,6 +1,6 @@
-# DART 0.1.4 · Windows x64 · 本地候选 / Local candidate
+# DART 0.1.5 · Windows x64
 
-DSH 0.4.0-rc.1 → 插件 → DART 任务与恢复 → 设置 → 一键初始化。校验通过后会启动本地 PostgreSQL 和 Temporal，进入 DART 项目管理。仅用于可信单用户电脑。重启 Windows 后再打开 DSH，已启动的同版本服务会恢复。手动停止服务可关闭恢复。
+DSH 0.4.0-rc.1 / 0.4.0-rc.2 → 插件 → DART 任务与恢复 → 设置 → 一键初始化。校验通过后会启动本地 PostgreSQL 和 Temporal，进入 DART 项目管理。仅用于可信单用户电脑。重启 Windows 后再打开 DSH，已启动的同版本服务会恢复。手动停止服务可关闭恢复。
 
 项目配置 → 选择工作区或粘贴目录 → 创建账本并继续 → 一键配置。请在 Codex 登录，必要时添加同一目录，手动信任 Hook。若不清楚如何操作，可向 DSH 求助使用电脑操作能力协助。已有自定义计划请使用高级导入，外部账本只读。
 
@@ -10,7 +10,7 @@ DSH 0.4.0-rc.1 → 插件 → DART 任务与恢复 → 设置 → 一键初始�
 
 ## English
 
-In DSH 0.4.0-rc.1 open Plugins → DART → Settings → Initialize. Verification starts local PostgreSQL and Temporal and opens DART Projects. Trusted single-user PCs only. After a reboot, opening DSH restores the previously started version. Stop services under Runtime to disable recovery.
+In DSH 0.4.0-rc.1 / 0.4.0-rc.2 open Plugins → DART → Settings → Initialize. Verification starts local PostgreSQL and Temporal and opens DART Projects. Trusted single-user PCs only. After a reboot, opening DSH restores the previously started version. Stop services under Runtime to disable recovery.
 
 Settings checks the runtime build, worker heartbeat and components before offering to open DART Projects. Refresh in Project setup reads both the overview and the selected ledger. Draft comments stay with the same candidate. Receipt counts update periodically during a run.
 

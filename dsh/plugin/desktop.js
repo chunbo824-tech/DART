@@ -46,7 +46,7 @@ export async function withDesktop(run){
     }finally{clearTimeout(timer);active=null}
   }
   try{
-    await rpc('initialize',{clientInfo:{name:'dart_project_manager',version:'0.1.4'},capabilities:{experimentalApi:true}})
+    await rpc('initialize',{clientInfo:{name:'dart_project_manager',version:'0.1.5'},capabilities:{experimentalApi:true}})
     child.stdin.write('{"method":"initialized","params":{}}\n')
     return await run(rpc)
   }finally{lines.close();child.stdin.end();if(!ended)child.kill()}

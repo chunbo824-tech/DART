@@ -92,7 +92,7 @@ const pnpm=join(process.env.APPDATA,'npm/node_modules/pnpm/pnpm.exe')
 function manage(...args){
  execFileSync(pnpm,[...args,'--offline','--ignore-scripts','--store-dir',join(root,'store')],{cwd:profile,env:{...env,CI:'true'},windowsHide:true,stdio:'inherit'})
 }
-const candidate=join(out,'dsh-dart-manager-0.1.4.tgz')
+const candidate=join(out,'dsh-dart-manager-0.1.5.tgz')
 const native=scenario==='native'
 const upgrade=scenario==='upgrade'
 const staleUpgrade=scenario==='refresh-upgrade'
@@ -123,7 +123,7 @@ else{
  }
  manage('add',candidate)
 }
-if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.4')
+if(!native)assert.equal(json(join(app,'package.json')).version,'0.1.5')
 await run(async(page,button)=>{
  await button('Plugins').click()
  await sleep(650)
@@ -135,7 +135,7 @@ await run(async(page,button)=>{
    await button('Install').click()
    await button('Enable now').click({timeout:120000})
    await sleep(4500)
-   assert.equal(json(join(app,'package.json')).version,'0.1.4')
+   assert.equal(json(join(app,'package.json')).version,'0.1.5')
  }
  if(!await page.locator('.dart-view').count())await page.getByText(/DART · Tasks|DART 任务与恢复/).first().click()
  await sleep(1200)
